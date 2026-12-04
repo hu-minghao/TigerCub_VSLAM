@@ -2,8 +2,8 @@
 #include <stdexcept>
 #include <vector>
 
-#include "extras/vslam_keyframe_localization/final_loop_optimization.h"
-#include "extras/vslam_keyframe_localization/stereo_factor_factory.h"
+#include "tiger_vslam/final_loop_optimization.h"
+#include "tiger_vslam/stereo_factor_factory.h"
 
 namespace {
 using namespace keyframe;

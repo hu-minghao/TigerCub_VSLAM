@@ -1,0 +1,11 @@
+build/
+build-*/
+results/
+Testing/
+_deps/
+.git/
+.gitignore
+__pycache__/
+*.pyc
+CMakeUserPresets.json
+docs/superpowers/

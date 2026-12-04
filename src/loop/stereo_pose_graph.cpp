@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/stereo_pose_graph.h"
+#include "tiger_vslam/stereo_pose_graph.h"
 
 #include <ceres/ceres.h>
 #include <ceres/rotation.h>

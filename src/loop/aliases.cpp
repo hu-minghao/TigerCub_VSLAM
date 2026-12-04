@@ -1,11 +1,11 @@
-#include "extras/vslam_keyframe_localization/aliases.h"
+#include "tiger_vslam/aliases.h"
 
 #include <algorithm>
 #include <limits>
 #include <map>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/aliases_internal.h"
+#include "tiger_vslam/aliases_internal.h"
 
 namespace keyframe {
 AliasRevision::AliasRevision(std::unique_ptr<Impl> impl)

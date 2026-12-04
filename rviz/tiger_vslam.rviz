@@ -1,0 +1,62 @@
+Panels:
+  - Class: rviz/Displays
+    Name: Displays
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz/Grid
+      Name: Metric Grid
+      Enabled: true
+      Cell Size: 1
+    - Class: rviz/Path
+      Name: Map Trajectory
+      Enabled: true
+      Topic: /tiger_vslam/path
+      Color: 46; 230; 223
+      Line Style: Lines
+    - Class: rviz/PointCloud2
+      Name: Sparse Landmarks
+      Enabled: true
+      Topic: /tiger_vslam/landmarks
+      Style: Points
+      Size (Pixels): 4
+      Color Transformer: FlatColor
+      Color: 173; 202; 231
+    - Class: rviz/MarkerArray
+      Name: Current Camera
+      Enabled: true
+      Marker Topic: /tiger_vslam/camera_frustum
+    - Class: rviz/Marker
+      Name: Accepted Loops
+      Enabled: true
+      Marker Topic: /tiger_vslam/loop_edges
+    - Class: rviz/Image
+      Name: Feature Tracking
+      Enabled: true
+      Image Topic: /tiger_vslam/feature_tracking
+      Transport Hint: raw
+    - Class: rviz/Image
+      Name: Stereo Matches
+      Enabled: true
+      Image Topic: /tiger_vslam/stereo_matches
+      Transport Hint: raw
+    - Class: rviz/Image
+      Name: Loop Matches
+      Enabled: true
+      Image Topic: /tiger_vslam/loop_matches
+      Transport Hint: raw
+    - Class: rviz/TF
+      Name: TF
+      Enabled: true
+  Enabled: true
+  Global Options:
+    Background Color: 29; 36; 49
+    Fixed Frame: map
+  Tools:
+    - Class: rviz/Interact
+    - Class: rviz/MoveCamera
+    - Class: rviz/Select
+  Views:
+    Current:
+      Class: rviz/Orbit
+      Distance: 12

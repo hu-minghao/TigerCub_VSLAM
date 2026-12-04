@@ -1,0 +1,24 @@
+# KITTI 00 grayscale stereo from data/adapters/kitti00/mav0/cam{0,1}/sensor.yaml.
+# The body frame coincides with the physical left optical camera.
+version: 1
+image_mode: rectified
+cam0:
+  model: radtan
+  resolution: [1241, 376]
+  intrinsics: [718.856, 718.856, 607.1928, 185.2157]
+  distortion: [0, 0, 0, 0]
+T_body_from_cam0:
+  - [1.0, 0.0, 0.0, 0.0]
+  - [0.0, 1.0, 0.0, 0.0]
+  - [0.0, 0.0, 1.0, 0.0]
+  - [0.0, 0.0, 0.0, 1.0]
+cam1:
+  model: radtan
+  resolution: [1241, 376]
+  intrinsics: [718.856, 718.856, 607.1928, 185.2157]
+  distortion: [0, 0, 0, 0]
+T_body_from_cam1:
+  - [1.0, 0.0, 0.0, 0.5371657188644179]
+  - [0.0, 1.0, 0.0, 0.0]
+  - [0.0, 0.0, 1.0, 0.0]
+  - [0.0, 0.0, 0.0, 1.0]

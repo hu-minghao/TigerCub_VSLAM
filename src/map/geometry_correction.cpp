@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/geometry_correction.h"
+#include "tiger_vslam/geometry_correction.h"
 
 #include <cmath>
 #include <limits>

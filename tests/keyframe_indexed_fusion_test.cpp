@@ -6,8 +6,8 @@
 #include <stdexcept>
 #include <vector>
 
-#include "extras/vslam_keyframe_localization/indexed_fusion.h"
-#include "extras/vslam_keyframe_localization/stereo_map_fusion.h"
+#include "tiger_vslam/indexed_fusion.h"
+#include "tiger_vslam/stereo_map_fusion.h"
 
 namespace {
 using namespace keyframe;

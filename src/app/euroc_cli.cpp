@@ -2,14 +2,22 @@
 #include <iostream>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/local_ba_neighborhood.h"
-#include "extras/vslam_keyframe_localization/runtime_window.h"
-#include "extras/vslam_keyframe_localization/stereo_pipeline_config.h"
+#include "tiger_vslam/local_ba_neighborhood.h"
+#include "tiger_vslam/run_logging.h"
+#include "tiger_vslam/stereo_input.h"
+#ifdef VSLAM_WITH_QT_GUI
+#include "tiger_vslam/runtime_window.h"
+#endif
+#include "tiger_vslam/stereo_pipeline_config.h"
 namespace keyframe {
 int RunEuroc(int argc, char** argv) {
   std::filesystem::path dataset, output = "results/extras/keyframe_euroc";
   StereoConfig config;
-  bool gui = false;
+  std::optional<bool> gui;
+  StereoFolderInput folders;
+  std::filesystem::path calibration;
+  bool mode_explicit = false;
+  LogLevel log_level = LogLevel::kInfo;
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
     auto value = [&]() -> std::string {
@@ -18,7 +26,11 @@ int RunEuroc(int argc, char** argv) {
     };
     if (arg == "--help") {
       std::cout
-          << "EuRoC offline stereo: --euroc-dir MAV0_DIR --output DIR\n"
+          << "TigerVSLAM stereo inputs\n"
+             "  --euroc-dir MAV0_DIR --output DIR\n"
+             "  --calibration FILE --left-dir DIR --right-dir DIR "
+             "(--timestamps CSV | --fps FPS) --output DIR\n"
+             "  --log-level debug|info|warning|error|off\n"
              "Options: --image-mode rectified|raw "
              "--left-pixel-noise SU SV RHO "
              "--right-pixel-noise SU SV RHO --inlier-confidence P "
@@ -92,7 +104,20 @@ int RunEuroc(int argc, char** argv) {
       config.local_map_tracking = false;
     } else if (arg == "--euroc-dir")
       dataset = value();
+    else if (arg == "--left-dir")
+      folders.left = value();
+    else if (arg == "--right-dir")
+      folders.right = value();
+    else if (arg == "--timestamps")
+      folders.timestamps = value();
+    else if (arg == "--fps")
+      folders.fps = std::stod(value());
+    else if (arg == "--calibration")
+      calibration = value();
+    else if (arg == "--log-level")
+      log_level = ParseLogLevel(value());
     else if (arg == "--image-mode") {
+      mode_explicit = true;
       const auto mode = value();
       if (mode == "rectified")
         config.image_mode = StereoImageMode::kRectified;
@@ -269,20 +294,37 @@ int RunEuroc(int argc, char** argv) {
     else
       throw std::runtime_error("Unknown EuRoC option: " + arg);
   }
+  const bool folder_mode = !calibration.empty() || !folders.left.empty() ||
+                           !folders.right.empty() ||
+                           !folders.timestamps.empty() || folders.fps != 0;
+  std::shared_ptr<const StereoSequence> sequence;
+  if (folder_mode) {
+    if (!dataset.empty() || calibration.empty() || folders.left.empty() ||
+        folders.right.empty())
+      throw std::invalid_argument(
+          "Use --calibration, --left-dir and --right-dir together");
+    const auto rig = LoadStereoCalibration(calibration);
+    if (mode_explicit && rig.image_mode != config.image_mode)
+      throw std::invalid_argument(
+          "--image-mode conflicts with the calibration");
+    config.image_mode = rig.image_mode;
+    sequence =
+        std::make_shared<const StereoSequence>(OpenStereoFolders(folders, rig));
+  }
   config = ValidateStereoPipelineConfig(config);
   const int feature_target = EffectiveFeatureTarget(config);
-  if (dataset.empty() || feature_target < 100 || feature_target > 5000 ||
-      config.keyframe_gap < 1 || config.ba_window < 2 ||
-      config.ba_iterations < 1 || config.global_iterations < 1 ||
-      config.max_frames < 0 || config.frontend_threads < 1 ||
-      config.frontend_threads > 8 || config.backend_threads < 1 ||
-      config.backend_threads > 4 || config.loop_features < 500 ||
-      config.loop_features > 5000 || !std::isfinite(config.visual_sigma) ||
-      config.visual_sigma < .05 || config.visual_sigma > 5 ||
-      config.inertial_stride < 1 || config.inertial_stride > 40 ||
-      !std::isfinite(config.gravity_sigma) || config.gravity_sigma < 0 ||
-      config.gravity_sigma > .2 || config.inertial_rounds < 1 ||
-      config.inertial_rounds > 20 ||
+  if ((!sequence && dataset.empty()) || feature_target < 100 ||
+      feature_target > 5000 || config.keyframe_gap < 1 ||
+      config.ba_window < 2 || config.ba_iterations < 1 ||
+      config.global_iterations < 1 || config.max_frames < 0 ||
+      config.frontend_threads < 1 || config.frontend_threads > 8 ||
+      config.backend_threads < 1 || config.backend_threads > 4 ||
+      config.loop_features < 500 || config.loop_features > 5000 ||
+      !std::isfinite(config.visual_sigma) || config.visual_sigma < .05 ||
+      config.visual_sigma > 5 || config.inertial_stride < 1 ||
+      config.inertial_stride > 40 || !std::isfinite(config.gravity_sigma) ||
+      config.gravity_sigma < 0 || config.gravity_sigma > .2 ||
+      config.inertial_rounds < 1 || config.inertial_rounds > 20 ||
       (config.inertial_solver != "auto" && config.inertial_solver != "sparse" &&
        config.inertial_solver != "jacobi" &&
        config.inertial_solver != "cluster"))
@@ -295,8 +337,15 @@ int RunEuroc(int argc, char** argv) {
   if (config.record_online_odometry && !config.map_input.empty())
     throw std::runtime_error(
         "Online odometry is unavailable with --refine-map");
-  if (gui) return RunStereoWindow(argc, argv, dataset, output, config);
-  ProcessEuroc(dataset, output, config);
+#ifdef VSLAM_WITH_QT_GUI
+  if (gui.value_or(folder_mode))
+    return RunStereoWindow(argc, argv, dataset, output, config, sequence,
+                           log_level);
+#else
+  if (gui.value_or(false))
+    throw std::runtime_error("TigerVSLAM was built without Qt. Use --no-gui.");
+#endif
+  RunLoggedStereo(sequence.get(), dataset, output, config, log_level);
   return 0;
 }
 }  // namespace keyframe

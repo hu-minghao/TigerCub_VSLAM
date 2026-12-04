@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/geometry_cache.h"
+#include "tiger_vslam/geometry_cache.h"
 
 #include <cmath>
 #include <stdexcept>

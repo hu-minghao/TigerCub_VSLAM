@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/legacy.h"
+#include "tiger_vslam/legacy.h"
 
 KeyframeVslam::KeyframeVslam(fs::path output, Config config)
     : output_(std::move(output)),

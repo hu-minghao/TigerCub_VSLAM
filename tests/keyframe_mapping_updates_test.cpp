@@ -1,11 +1,11 @@
 #include <iostream>
 #include <memory>
 
-#include "extras/vslam_keyframe_localization/euroc_pipeline_finish.h"
-#include "extras/vslam_keyframe_localization/euroc_pipeline_updates.h"
-#include "extras/vslam_keyframe_localization/local_ba_controller.h"
-#include "extras/vslam_keyframe_localization/local_mapping_worker.h"
 #include "keyframe_frontend_fixture.h"
+#include "tiger_vslam/euroc_pipeline_finish.h"
+#include "tiger_vslam/euroc_pipeline_updates.h"
+#include "tiger_vslam/local_ba_controller.h"
+#include "tiger_vslam/local_mapping_worker.h"
 
 namespace {
 using namespace keyframe;

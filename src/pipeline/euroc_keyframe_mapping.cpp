@@ -1,9 +1,9 @@
-#include "extras/vslam_keyframe_localization/euroc_keyframe_mapping.h"
+#include "tiger_vslam/euroc_keyframe_mapping.h"
 
 #include <algorithm>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/stereo_pipeline_config.h"
+#include "tiger_vslam/stereo_pipeline_config.h"
 
 namespace keyframe {
 FrameCommitDecision PrepareFrameCommit(

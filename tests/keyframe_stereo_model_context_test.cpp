@@ -6,9 +6,9 @@
 #include <locale>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/sha256.h"
-#include "extras/vslam_keyframe_localization/stereo_model_context.h"
 #include "keyframe_test_locale.h"
+#include "tiger_vslam/sha256.h"
+#include "tiger_vslam/stereo_model_context.h"
 
 namespace {
 void Check(bool value, const char* message) {

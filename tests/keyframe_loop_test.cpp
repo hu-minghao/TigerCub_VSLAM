@@ -5,10 +5,10 @@
 #include <stdexcept>
 #include <unordered_set>
 
-#include "extras/vslam_keyframe_localization/stereo_joint.h"
-#include "extras/vslam_keyframe_localization/stereo_local_map.h"
-#include "extras/vslam_keyframe_localization/stereo_loop.h"
-#include "extras/vslam_keyframe_localization/stereo_map_fusion.h"
+#include "tiger_vslam/stereo_joint.h"
+#include "tiger_vslam/stereo_local_map.h"
+#include "tiger_vslam/stereo_loop.h"
+#include "tiger_vslam/stereo_map_fusion.h"
 
 namespace {
 using keyframe::Camera;

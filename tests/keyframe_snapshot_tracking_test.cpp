@@ -1,10 +1,10 @@
 #include <iostream>
 #include <limits>
 
-#include "extras/vslam_keyframe_localization/frame_tracker.h"
-#include "extras/vslam_keyframe_localization/keyframe_policy.h"
 #include "keyframe_frontend_fixture.h"
 #include "keyframe_seed_fixture.h"
+#include "tiger_vslam/frame_tracker.h"
+#include "tiger_vslam/keyframe_policy.h"
 namespace {
 using namespace keyframe;
 using keyframe_test::Check;

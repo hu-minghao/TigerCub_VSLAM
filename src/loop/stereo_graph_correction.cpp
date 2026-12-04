@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/stereo_graph_correction.h"
+#include "tiger_vslam/stereo_graph_correction.h"
 
 #include <algorithm>
 #include <cmath>

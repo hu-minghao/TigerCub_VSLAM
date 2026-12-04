@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include <string>
 
-#include "extras/vslam_keyframe_localization/geometry_cache.h"
+#include "tiger_vslam/geometry_cache.h"
 
 namespace {
 using keyframe::CameraPose;

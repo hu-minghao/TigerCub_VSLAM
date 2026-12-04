@@ -1,9 +1,9 @@
 #include <algorithm>
 #include <iostream>
 
-#include "extras/vslam_keyframe_localization/local_landmark_fusion.h"
-#include "extras/vslam_keyframe_localization/local_map_snapshot.h"
 #include "keyframe_landmark_origins_fixture.h"
+#include "tiger_vslam/local_landmark_fusion.h"
+#include "tiger_vslam/local_map_snapshot.h"
 
 namespace {
 using namespace keyframe;

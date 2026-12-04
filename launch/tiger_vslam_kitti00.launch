@@ -1,0 +1,20 @@
+<launch>
+  <arg name="bag"/>
+  <arg name="calibration" default="$(find tiger_vslam)/config/kitti00_stereo.yaml"/>
+  <arg name="left_topic" default="/camera/left/image_raw"/>
+  <arg name="right_topic" default="/camera/right/image_raw"/>
+  <arg name="output" default="/tmp/tiger_vslam_kitti00"/>
+  <arg name="playback_rate" default="1.0"/>
+  <arg name="sync_tolerance_ms" default="0.0"/>
+  <arg name="max_frames" default="0"/>
+  <arg name="stereo_cycle" default="true"/>
+  <arg name="profile_frontend" default="false"/>
+  <arg name="log_level" default="info"/>
+  <arg name="loop_vocabulary" default=""/>
+  <arg name="rviz" default="true"/>
+  <arg name="publish_images" default="true"/>
+  <arg name="image_rate" default="10.0"/>
+  <arg name="keep_alive" default="$(arg rviz)"/>
+
+  <include file="$(find tiger_vslam)/launch/tiger_vslam_bag.launch" pass_all_args="true"/>
+</launch>

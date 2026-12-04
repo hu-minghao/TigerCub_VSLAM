@@ -1,0 +1,158 @@
+#ifndef TIGER_VSLAM_RUNTIME_DATA_H_
+#define TIGER_VSLAM_RUNTIME_DATA_H_
+
+#include <functional>
+#include <memory>
+#include <optional>
+#include <unordered_map>
+#include <utility>
+
+#include "tiger_vslam/feature_history.h"
+
+namespace keyframe {
+struct TrajectoryErrorSummary {
+  std::optional<double> ate_cm, translation_cm, rotation_deg;
+};
+struct FinalLoopComparison {
+  FinalLoopStatus status = FinalLoopStatus::kPending;
+  TrajectoryErrorSummary before, after;
+};
+struct RuntimePose {
+  int64_t timestamp = 0;
+  CameraPose pose;
+  bool keyframe = false;
+  int frame = -1;
+};
+struct RuntimeMotion {
+  bool pose_valid = false, interval_valid = false;
+  Vector3 position = Vector3::Zero(), rpy_degrees = Vector3::Zero();
+  double path_m = 0, displacement_m = 0, rotation_degrees = 0;
+  double speed_mps = 0;
+};
+// Physical cam0 in the estimated map. The interval uses image timestamps.
+RuntimeMotion SummarizeMotion(const std::vector<RuntimePose>& trajectory);
+// Read-only data association derived from shared map points. Frame IDs refer to
+// StereoFrame::id so the view can resolve positions from the displayed
+// trajectory. Current edges start at the newest frame and end at a keyframe.
+struct RuntimeAssociationEdge {
+  int from = -1;
+  int to = -1;
+  int shared = 0;
+};
+struct RuntimeAssociations {
+  std::vector<RuntimeAssociationEdge> keyframe_edges;
+  std::vector<RuntimeAssociationEdge> current_edges;
+  int keyframe_nodes = 0;
+  int current_links = 0;
+  int max_shared = 0;
+};
+RuntimeAssociations BuildRuntimeAssociations(
+    const std::vector<StereoFrame>& frames, const std::vector<int>& keyframes,
+    size_t max_keyframes = 200, size_t max_edges = 2500,
+    size_t max_shared_per_point = 12, size_t max_edges_per_node = 6);
+// Latest verified loop with the two left images and their inlier pixel pairs.
+struct RuntimeLoopMatch {
+  int reference = -1, current = -1;
+  cv::Mat reference_image, current_image;
+  std::vector<LoopMatchPixel> matches;
+  bool valid = false;
+};
+struct PlotSample {
+  double seconds = 0, value = 0;
+};
+struct RuntimeMetrics {
+  double translation_cm = 0, rotation_deg = 0, ate_cm = 0;
+  int covered = 0, pairs = 0;
+  bool ate_valid = false;
+  std::vector<Vector3> truth;  // Aligned into the estimated map; display only.
+  std::vector<PlotSample> translation_errors, rotation_errors;
+  std::vector<PlotSample> translation_rmse, rotation_rmse, ate;
+  std::string truth_status;
+};
+enum class LandmarkObservationRole { kMapOnly, kCurrentMono, kCurrentStereo };
+struct RuntimeLandmark {
+  Vector3 position;
+  std::optional<LandmarkState> state;
+  LandmarkObservationRole role;
+};
+struct RuntimeSnapshot {
+  int generation = 0, frame = -1, total = 0, input_total = 0, keyframes = 0,
+      landmarks = 0;
+  int observations = 0, stereo_matches = 0, new_points = 0, tracked = 0;
+  PoseDiagnostics pose;
+  TrackingState tracking_state = TrackingState::kLost;
+  TrackingQuality tracking_quality;
+  bool relocalized = false;
+  std::string tracking_reason;
+  RuntimeAssociations associations;
+  int stage_progress = 0, stage_total = 0;
+  int64_t timestamp = 0;
+  double seconds = 0, frame_ms = 0, compute_fps = 0;
+  std::string phase = "ready", tracking_status;
+  bool final = false;
+  StereoImages images;
+  std::vector<RuntimeFeature> features;
+  std::vector<RuntimePose> trajectory, before_refinement;
+  std::vector<std::pair<int, int>> loop_edges;
+  MappingCorrection correction;
+  std::optional<RuntimeBackendDiagnostics> backend;
+  // Retained as the last online sample after final batch refinement.
+  std::optional<OnlinePoseSample> online_pose = std::nullopt;
+  LoopEvent latest_loop;
+  int accepted_loops = 0;
+  std::vector<LoopEvent> loop_history;
+  RuntimeLoopMatch loop_match;
+  std::vector<RuntimeLandmark> map;
+  FinalLoopComparison final_loop_comparison;
+  RuntimeMetrics metrics;
+  RuntimeMotion motion;
+  std::vector<PlotSample> frame_times, inlier_rates;
+  StereoImageMode image_mode = StereoImageMode::kRectified;
+};
+class RuntimeEvaluator;
+class RuntimeRecorder {
+ public:
+  explicit RuntimeRecorder(const std::filesystem::path& dataset);
+  ~RuntimeRecorder();
+  void Start(const EurocReader& reader, int count);
+  std::shared_ptr<RuntimeSnapshot> Frame(
+      const StereoImages& images, const std::vector<StereoFrame>& frames,
+      const std::vector<Landmark>& points, const std::vector<int>& keyframes,
+      const FrameDiagnostics& diagnostics,
+      const std::vector<LandmarkDisplaySample>& display = {});
+  std::shared_ptr<RuntimeSnapshot> Finish(
+      const std::vector<StereoFrame>& frames,
+      const std::vector<Landmark>& points, const std::vector<int>& keyframes,
+      const std::vector<LandmarkDisplaySample>& display = {});
+  void RecordFinalLoopComparison(FinalLoopStatus status,
+                                 const std::vector<StereoFrame>& before,
+                                 const std::vector<StereoFrame>& after);
+  std::shared_ptr<RuntimeSnapshot> Loop(const LoopEvent& event);
+
+ private:
+  void Geometry(RuntimeSnapshot& snapshot,
+                const std::vector<StereoFrame>& frames,
+                const std::vector<Landmark>& points,
+                const std::vector<int>& keyframes,
+                const std::vector<LandmarkDisplaySample>& display);
+  std::unique_ptr<RuntimeEvaluator> evaluator_;
+  FeatureHistory history_;
+  Matrix3 rectification_ = Matrix3::Identity();
+  StereoImageMode image_mode_ = StereoImageMode::kRectified;
+  int total_ = 0, input_total_ = 0;
+  int64_t first_ = 0;
+  double compute_ms_ = 0;
+  std::vector<PlotSample> frame_times_, inlier_rates_;
+  std::vector<PlotSample> ate_history_;
+  std::vector<std::pair<int, int>> loop_edges_;
+  LoopEvent latest_loop_;
+  std::vector<LoopEvent> loop_history_;
+  int accepted_loops_ = 0;
+  const EurocReader* reader_ = nullptr;
+  RuntimeLoopMatch loop_match_;
+  FinalLoopComparison final_loop_comparison_;
+  std::vector<RuntimePose> before_final_loop_;
+  std::shared_ptr<RuntimeSnapshot> last_;
+};
+}  // namespace keyframe
+#endif

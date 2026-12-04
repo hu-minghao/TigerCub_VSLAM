@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/imu_stationary.h"
+#include "tiger_vslam/imu_stationary.h"
 
 #include <algorithm>
 #include <cmath>

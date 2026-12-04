@@ -2,8 +2,8 @@
 #include <iostream>
 #include <limits>
 
-#include "extras/vslam_keyframe_localization/long_term_map.h"
-#include "extras/vslam_keyframe_localization/map_export.h"
+#include "tiger_vslam/long_term_map.h"
+#include "tiger_vslam/map_export.h"
 
 namespace {
 using namespace keyframe;

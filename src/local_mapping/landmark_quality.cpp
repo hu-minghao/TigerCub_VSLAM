@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/landmark_quality.h"
+#include "tiger_vslam/landmark_quality.h"
 
 #include <Eigen/Cholesky>
 #include <Eigen/Eigenvalues>
@@ -6,7 +6,7 @@
 #include <array>
 #include <cmath>
 
-#include "extras/vslam_keyframe_localization/stereo_factor_factory.h"
+#include "tiger_vslam/stereo_factor_factory.h"
 
 namespace keyframe {
 LandmarkQuality EvaluateLandmarkQuality(const StereoFactorFactory& factory,

@@ -1,16 +1,16 @@
-# 双目关键帧 VSLAM 运行时可视化
+# TigerVSLAM 运行时可视化
 
 ## 启动
 
 在工程根目录执行：
 
 ```bash
-cmake -S . -B build -DVSLAM_BUILD_EXTRAS=ON
+cmake -S . -B build
 cmake --build build --target format
 cmake --build build --target format-check
-cmake --build build --target vslam_keyframe_localization -j3
+cmake --build build --target tiger_vslam -j3
 
-./build/extras/vslam_keyframe_localization \
+./build/extras/tiger_vslam \
   --euroc-dir /home/huminghao/data/euroc/MH_01_easy/mav0 \
   --output results/extras/keyframe_mh01_gui \
   --gui \

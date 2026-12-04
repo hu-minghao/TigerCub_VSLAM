@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/image_geometry.h"
+#include "tiger_vslam/image_geometry.h"
 
 #include <Eigen/Geometry>
 #include <Eigen/LU>
@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <utility>
 
-#include "extras/vslam_keyframe_localization/sha256.h"
+#include "tiger_vslam/sha256.h"
 
 namespace keyframe {
 namespace {

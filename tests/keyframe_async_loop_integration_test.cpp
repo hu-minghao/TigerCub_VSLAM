@@ -9,16 +9,16 @@
 #include <thread>
 #include <vector>
 
-#include "extras/vslam_keyframe_localization/async_loop_session.h"
-#include "extras/vslam_keyframe_localization/frontend_telemetry.h"
-#include "extras/vslam_keyframe_localization/local_ba_controller.h"
-#include "extras/vslam_keyframe_localization/local_mapping_backend.h"
-#include "extras/vslam_keyframe_localization/runtime_data.h"
-#include "extras/vslam_keyframe_localization/stereo_joint.h"
-#include "extras/vslam_keyframe_localization/stereo_pipeline_config.h"
-#include "extras/vslam_keyframe_localization/trajectory_output.h"
 #include "helpers/async_loop_correction_test_support.h"
 #include "keyframe_backend_load_fixture.h"
+#include "tiger_vslam/async_loop_session.h"
+#include "tiger_vslam/frontend_telemetry.h"
+#include "tiger_vslam/local_ba_controller.h"
+#include "tiger_vslam/local_mapping_backend.h"
+#include "tiger_vslam/runtime_data.h"
+#include "tiger_vslam/stereo_joint.h"
+#include "tiger_vslam/stereo_pipeline_config.h"
+#include "tiger_vslam/trajectory_output.h"
 
 namespace keyframe {
 int RunEuroc(int argc, char** argv);

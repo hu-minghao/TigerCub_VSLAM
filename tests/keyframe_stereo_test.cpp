@@ -5,13 +5,13 @@
 #include <sstream>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/euroc.h"
-#include "extras/vslam_keyframe_localization/feature_parallel.h"
-#include "extras/vslam_keyframe_localization/stereo_anchor.h"
-#include "extras/vslam_keyframe_localization/stereo_archive.h"
-#include "extras/vslam_keyframe_localization/stereo_joint.h"
-#include "extras/vslam_keyframe_localization/stereo_photometric.h"
-#include "extras/vslam_keyframe_localization/stereo_triangulation.h"
+#include "tiger_vslam/euroc.h"
+#include "tiger_vslam/feature_parallel.h"
+#include "tiger_vslam/stereo_anchor.h"
+#include "tiger_vslam/stereo_archive.h"
+#include "tiger_vslam/stereo_joint.h"
+#include "tiger_vslam/stereo_photometric.h"
+#include "tiger_vslam/stereo_triangulation.h"
 
 namespace {
 using keyframe::AnchorPatchTracker;

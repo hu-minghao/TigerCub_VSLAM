@@ -1,8 +1,9 @@
-#include "extras/vslam_keyframe_localization/raw_stereo_input.h"
+#include "tiger_vslam/raw_stereo_input.h"
 
 #include <charconv>
 #include <fstream>
 #include <opencv2/imgcodecs.hpp>
+#include <opencv2/imgproc.hpp>
 #include <stdexcept>
 namespace keyframe {
 std::vector<double> ReadRawExposures(const std::filesystem::path& path,
@@ -39,7 +40,23 @@ cv::Mat ReadRawImage(const std::filesystem::path& path, cv::Size size) {
       (image.type() != CV_8UC1 && image.type() != CV_16UC1))
     throw std::runtime_error("Missing, wrong-sized or unsupported raw image: " +
                              path.string());
+  return NormalizeSensorImage(image, size);
+}
+
+cv::Mat NormalizeSensorImage(const cv::Mat& image, cv::Size size) {
+  if (image.empty() || image.size() != size)
+    throw std::runtime_error(
+        "Missing stereo image or dimensions differ from calibration");
   if (image.type() == CV_8UC1) return image;
+  if (image.type() == CV_8UC3 || image.type() == CV_8UC4) {
+    cv::Mat gray;
+    cv::cvtColor(
+        image, gray,
+        image.channels() == 3 ? cv::COLOR_BGR2GRAY : cv::COLOR_BGRA2GRAY);
+    return gray;
+  }
+  if (image.type() != CV_16UC1)
+    throw std::runtime_error("Unsupported stereo image format");
   cv::Mat result(size, CV_8UC1);
   for (int y = 0; y < size.height; ++y)
     for (int x = 0; x < size.width; ++x)

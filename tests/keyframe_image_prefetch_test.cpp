@@ -10,7 +10,7 @@
 #include <thread>
 #include <vector>
 
-#include "extras/vslam_keyframe_localization/stereo_image_prefetch.h"
+#include "tiger_vslam/stereo_image_prefetch.h"
 
 namespace {
 using namespace std::chrono_literals;

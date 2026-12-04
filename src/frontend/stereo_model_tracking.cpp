@@ -4,8 +4,8 @@
 #include <cmath>
 #include <opencv2/calib3d.hpp>
 
-#include "extras/vslam_keyframe_localization/bundle_solver_internal.h"
-#include "extras/vslam_keyframe_localization/stereo_factor_factory.h"
+#include "tiger_vslam/bundle_solver_internal.h"
+#include "tiger_vslam/stereo_factor_factory.h"
 namespace keyframe {
 namespace {
 bool OptimizePose(const StereoFactorFactory& costs, StereoFrame& frame,

@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-#include "extras/vslam_keyframe_localization/global_loop_detector.h"
+#include "tiger_vslam/global_loop_detector.h"
 
 namespace {
 using keyframe::Camera;

@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <unordered_map>
 
-#include "extras/vslam_keyframe_localization/imu.h"
+#include "tiger_vslam/imu.h"
 
 namespace keyframe {
 ImuData::ImuData(const std::filesystem::path& dataset) {

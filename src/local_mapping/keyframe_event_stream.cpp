@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/keyframe_event_stream.h"
+#include "tiger_vslam/keyframe_event_stream.h"
 
 #include <stdexcept>
 #include <utility>

@@ -11,10 +11,10 @@
 #include <iostream>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/runtime_metrics.h"
-#include "extras/vslam_keyframe_localization/runtime_resources.h"
-#include "extras/vslam_keyframe_localization/runtime_views.h"
 #include "keyframe_raw_runtime_fixture.h"
+#include "tiger_vslam/runtime_metrics.h"
+#include "tiger_vslam/runtime_resources.h"
+#include "tiger_vslam/runtime_views.h"
 
 namespace {
 using namespace keyframe;

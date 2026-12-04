@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/euroc_long_term_pipeline.h"
+#include "tiger_vslam/euroc_long_term_pipeline.h"
 
 #include <algorithm>
 #include <chrono>
@@ -7,15 +7,15 @@
 #include <iostream>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/long_term_map.h"
-#include "extras/vslam_keyframe_localization/observation_contract.h"
-#include "extras/vslam_keyframe_localization/runtime_data.h"
-#include "extras/vslam_keyframe_localization/stereo_factor_factory.h"
-#include "extras/vslam_keyframe_localization/trajectory_output.h"
+#include "tiger_vslam/long_term_map.h"
+#include "tiger_vslam/observation_contract.h"
+#include "tiger_vslam/stereo.h"
+#include "tiger_vslam/stereo_factor_factory.h"
+#include "tiger_vslam/trajectory_output.h"
 
 namespace keyframe {
 void FallbackToLongTerm(
-    EurocReader& reader, const std::filesystem::path& output,
+    const StereoSequence& reader, const std::filesystem::path& output,
     const StereoConfig& config, const PipelineHooks& hooks,
     std::shared_ptr<const StereoObservationGeometry> geometry,
     std::shared_ptr<const ObservationNoise> noise,
@@ -77,7 +77,7 @@ void FallbackToLongTerm(
             << std::endl;
 }
 void ProcessLongTermLocalization(
-    EurocReader& reader, const std::filesystem::path& output,
+    const StereoSequence& reader, const std::filesystem::path& output,
     const StereoConfig& config, const PipelineHooks& hooks,
     std::shared_ptr<const StereoObservationGeometry> geometry,
     std::shared_ptr<const ObservationNoise> noise,

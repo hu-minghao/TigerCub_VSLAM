@@ -9,10 +9,10 @@
 #include <string>
 #include <vector>
 
-#include "extras/vslam_keyframe_localization/feature_parallel.h"
-#include "extras/vslam_keyframe_localization/stereo_loop_geometry.h"
-#include "extras/vslam_keyframe_localization/stereo_loop_geometry_refinement.h"
-#include "extras/vslam_keyframe_localization/stereo_model_context.h"
+#include "tiger_vslam/feature_parallel.h"
+#include "tiger_vslam/stereo_loop_geometry.h"
+#include "tiger_vslam/stereo_loop_geometry_refinement.h"
+#include "tiger_vslam/stereo_model_context.h"
 
 namespace {
 using keyframe::Camera;

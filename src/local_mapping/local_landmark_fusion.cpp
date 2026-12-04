@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/local_landmark_fusion.h"
+#include "tiger_vslam/local_landmark_fusion.h"
 
 #include <algorithm>
 #include <iterator>
@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <unordered_set>
 
-#include "extras/vslam_keyframe_localization/keyframe_neighborhood.h"
+#include "tiger_vslam/keyframe_neighborhood.h"
 
 namespace keyframe {
 namespace {

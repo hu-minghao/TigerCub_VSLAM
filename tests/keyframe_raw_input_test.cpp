@@ -7,10 +7,10 @@
 #include <opencv2/imgproc.hpp>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/euroc.h"
-#include "extras/vslam_keyframe_localization/image_geometry.h"
-#include "extras/vslam_keyframe_localization/stereo_model_context.h"
 #include "keyframe_test_locale.h"
+#include "tiger_vslam/euroc.h"
+#include "tiger_vslam/image_geometry.h"
+#include "tiger_vslam/stereo_model_context.h"
 
 namespace {
 void Check(bool value, const char* message) {

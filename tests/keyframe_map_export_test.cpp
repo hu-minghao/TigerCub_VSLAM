@@ -11,9 +11,9 @@
 #include <string>
 #include <vector>
 
-#include "extras/vslam_keyframe_localization/euroc.h"
-#include "extras/vslam_keyframe_localization/map_export.h"
-#include "extras/vslam_keyframe_localization/observation_contract.h"
+#include "tiger_vslam/euroc.h"
+#include "tiger_vslam/map_export.h"
+#include "tiger_vslam/observation_contract.h"
 
 namespace {
 using keyframe::Camera;

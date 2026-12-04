@@ -1,11 +1,11 @@
-#include "extras/vslam_keyframe_localization/stereo_pipeline_config.h"
+#include "tiger_vslam/stereo_pipeline_config.h"
 
 #include <cmath>
 #include <cstdlib>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/local_ba_neighborhood.h"
-#include "extras/vslam_keyframe_localization/map_export.h"
+#include "tiger_vslam/local_ba_neighborhood.h"
+#include "tiger_vslam/map_export.h"
 
 namespace keyframe {
 int EffectiveFeatureTarget(const StereoConfig& config) {

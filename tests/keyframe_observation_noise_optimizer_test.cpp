@@ -2,9 +2,9 @@
 #include <iostream>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/bundle_worker.h"
-#include "extras/vslam_keyframe_localization/stereo_factor_factory.h"
-#include "extras/vslam_keyframe_localization/stereo_joint.h"
+#include "tiger_vslam/bundle_worker.h"
+#include "tiger_vslam/stereo_factor_factory.h"
+#include "tiger_vslam/stereo_joint.h"
 using namespace keyframe;
 namespace {
 void Check(bool b, const char* message) {

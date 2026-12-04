@@ -1,10 +1,10 @@
-#include "extras/vslam_keyframe_localization/geometry_store.h"
+#include "tiger_vslam/geometry_store.h"
 
 #include <algorithm>
 #include <stdexcept>
 #include <utility>
 
-#include "extras/vslam_keyframe_localization/geometry_store_internal.h"
+#include "tiger_vslam/geometry_store_internal.h"
 
 namespace keyframe {
 namespace {

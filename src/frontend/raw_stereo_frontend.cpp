@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/raw_stereo_frontend.h"
+#include "tiger_vslam/raw_stereo_frontend.h"
 
 #include <algorithm>
 #include <cmath>
@@ -6,10 +6,10 @@
 #include <opencv2/video/tracking.hpp>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/exposure_temporal_flow.h"
-#include "extras/vslam_keyframe_localization/feature_parallel.h"
-#include "extras/vslam_keyframe_localization/stereo_model_context.h"
-#include "extras/vslam_keyframe_localization/stereo_photometric.h"
+#include "tiger_vslam/exposure_temporal_flow.h"
+#include "tiger_vslam/feature_parallel.h"
+#include "tiger_vslam/stereo_model_context.h"
+#include "tiger_vslam/stereo_photometric.h"
 
 namespace keyframe {
 namespace {

@@ -5,8 +5,8 @@
 #include <stdexcept>
 #include <vector>
 
-#include "extras/vslam_keyframe_localization/stereo_keyframe.h"
 #include "keyframe_seed_fixture.h"
+#include "tiger_vslam/stereo_keyframe.h"
 
 namespace {
 using keyframe::Camera;

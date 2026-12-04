@@ -1,0 +1,342 @@
+#ifndef TIGER_VSLAM_EUROC_H_
+#define TIGER_VSLAM_EUROC_H_
+
+#include <Eigen/Core>
+#include <Eigen/Geometry>
+#include <chrono>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <opencv2/core.hpp>
+#include <opencv2/features2d.hpp>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "tiger_vslam/camera_model.h"
+#include "tiger_vslam/observation_noise.h"
+#include "tiger_vslam/tracking_budget.h"
+
+namespace keyframe {
+class FeatureParallelExecutor;
+class StereoModelContext;
+class ImageGeometry;
+class ObservationBinding;
+class StereoFactorFactory;
+using Vector3 = Eigen::Vector3d;
+using Matrix3 = Eigen::Matrix3d;
+struct Camera {
+  double fx = 0, fy = 0, cx = 0, cy = 0, baseline = 0;
+  cv::Mat Matrix() const;
+};
+struct CameraPose {
+  Matrix3 rotation = Matrix3::Identity();  // World to rectified left camera.
+  Vector3 translation = Vector3::Zero();
+  Vector3 Center() const { return -rotation.transpose() * translation; }
+  Vector3 Transform(const Vector3& point) const {
+    return rotation * point + translation;
+  }
+};
+CameraPose Compose(const CameraPose& a, const CameraPose& b);
+CameraPose Inverse(const CameraPose& pose);
+struct Observation {
+  int point = -1;
+  cv::Point2f pixel;
+  float right = -1;
+  float right_y = -1;  // Model pixel factors use the true right image row.
+  float weight = 1;    // Bounded square-root information from patch alignment.
+  std::shared_ptr<const ObservationBinding> binding = {};
+};
+struct Landmark {
+  Vector3 position = Vector3::Zero();
+};
+struct StereoFrame {
+  int id = 0;
+  int64_t timestamp = 0;
+  CameraPose pose;
+  std::vector<Observation> observations;
+  bool keyframe = false;
+  int anchor = 0;
+  CameraPose from_anchor;
+  std::string status = "tracking";
+  bool local_ba_retired = false;
+};
+struct StereoSeed {
+  Observation measurement;
+  Vector3 position = Vector3::Zero();  // Left-camera coordinates, no global ID.
+};
+enum class StereoImageMode { kRectified, kRawModel };
+struct StereoConfig {
+  TrackingBudget tracking_budget;
+  LocalBaBudget local_ba_budget;
+  std::optional<int> features;
+  int keyframe_gap = 5;
+  int ba_window = 10;
+  int ba_iterations = 8;
+  int global_iterations = 30;
+  int max_frames = 0;
+  bool bundle_adjustment = true;
+  bool defer_local_ba = false;
+  std::optional<bool> realtime_priority;
+  bool dense_local_adjustment = false;
+  bool save_map = false;
+  bool save_long_term_map = false;
+  bool anchor_tracking = true;
+  bool multiview_triangulation = false;
+  bool photometric_stereo = false;
+  bool photometric_bundle = false;
+  std::optional<int> async_loop_keyframe_stride;
+  std::optional<double> async_loop_max_queue_wait_ms;
+  double async_pgo_time_ms = 0;
+  bool async_correction_fast_path = true;
+  bool async_correction_targeted_observers = true;
+  int frontend_threads = 4;
+  int backend_threads = 2;
+  int cv_threads = 4;
+  int loop_features = 2000;
+  std::string map_vocabulary;
+  bool profile_frontend = false;
+  bool record_online_odometry = false;
+  bool record_optimization_stages = false;
+  bool local_map_tracking = false;
+  bool inertial_adjustment = false;
+  bool constant_inertial_bias = false;
+  int inertial_stride = 1;
+  int inertial_rounds = 2;
+  bool inertial_initialization = false;
+  bool inertial_stationary = false;
+  bool support_diagnostics = false;
+  bool landmark_quality = true;
+  bool keyframe_lifecycle_evaluation = false;
+  bool keyframe_lifecycle_apply_tracking = false;
+  bool keyframe_lifecycle_apply_local_ba = false;
+  bool reclaim_retired_payloads = false;
+  bool stereo_temporal_cycle = false;
+  std::string inertial_solver = "auto";
+  StereoNoiseConfig pixel_noise;
+  double visual_sigma = .5;
+  double gravity_sigma =
+      0;  // Zero fixes |g|; nonzero is a soft magnitude prior.
+  std::filesystem::path map_input;
+  std::filesystem::path long_term_map_input;
+  std::filesystem::path long_term_fallback_input;
+  size_t long_term_cache_bytes = 128ull * 1024 * 1024;
+  size_t long_term_keyframes = 20;
+  std::filesystem::path loop_vocabulary;
+  StereoImageMode image_mode = StereoImageMode::kRectified;
+  bool cross_keyframe_landmarks = false;
+  bool cross_keyframe_association = false;
+  bool model_multiview = false;
+};
+struct BundleTiming {
+  double build_ms = 0;
+  double solve_ms = 0;
+  double postprocess_ms = 0;
+  bool solver_started = false;
+};
+struct StereoImages {
+  cv::Mat left, right;
+  double left_exposure_seconds = 0, right_exposure_seconds = 0;
+};
+// Lazily builds stereo LK pyramids for one immutable pair of frame images.
+class StereoLkPyramids {
+ public:
+  explicit StereoLkPyramids(const StereoImages& images) : images_(images) {}
+  StereoLkPyramids(StereoImages&&) = delete;
+  const StereoImages& images() const { return images_; }
+
+ private:
+  friend class RawStereoFrontend;
+  friend class StereoFrontend;
+
+  void BuildIfNeeded();
+
+  static const cv::Size kWindow;
+  static constexpr int kMaxLevel = 4;
+  const StereoImages& images_;
+  std::vector<cv::Mat> left_, right_;
+  bool built_ = false;
+};
+struct StereoRigCalibration {
+  CameraCalibration left, right;
+  Eigen::Matrix4d body_from_left = Eigen::Matrix4d::Identity();
+  Eigen::Matrix4d body_from_right = Eigen::Matrix4d::Identity();
+  StereoImageMode image_mode = StereoImageMode::kRectified;
+};
+
+// An indexed, read-only source. Loader calls can overlap between tracking and
+// loop detection. Return the same raw measurement whenever an ID is reread.
+class StereoSequence {
+ public:
+  using Loader = std::function<StereoImages(int)>;
+  explicit StereoSequence(const std::filesystem::path& directory,
+                          StereoImageMode mode = StereoImageMode::kRectified);
+  StereoSequence(const StereoRigCalibration& calibration,
+                 std::vector<int64_t> timestamps, Loader loader);
+  StereoImageMode imageMode() const { return image_mode_; }
+  const std::shared_ptr<const StereoModelContext>& model() const {
+    return image_mode_ == StereoImageMode::kRawModel ? physical_model_
+                                                     : rectified_model_;
+  }
+  StereoImages Read(int index) const;
+  const std::vector<int64_t>& timestamps() const { return timestamps_; }
+  const Camera& camera() const { return camera_; }
+  const Matrix3& rectification() const { return rectification_; }
+  const std::shared_ptr<const StereoModelContext>& physicalModel() const;
+  // Unavailable (null) in raw mode: no virtual rectified camera is created.
+  const std::shared_ptr<const StereoModelContext>& rectifiedModel() const;
+  const ImageGeometry& leftGeometry() const;
+  const ImageGeometry& rightGeometry() const;
+  const Eigen::Matrix4d& body_from_camera() const { return body_from_camera_; }
+
+ private:
+  void Configure(const StereoRigCalibration& calibration);
+  StereoImageMode image_mode_;
+  std::vector<int64_t> timestamps_;
+  Loader loader_;
+  Camera camera_;
+  Matrix3 rectification_;
+  Eigen::Matrix4d body_from_camera_ = Eigen::Matrix4d::Identity();
+  cv::Mat left_x_, left_y_, right_x_, right_y_;
+  std::shared_ptr<const StereoModelContext> physical_model_, rectified_model_;
+  std::shared_ptr<const ImageGeometry> left_geometry_, right_geometry_;
+};
+using EurocReader = StereoSequence;
+
+class StereoFrontend {
+ public:
+  explicit StereoFrontend(
+      const Camera& camera, bool photometric_stereo = false,
+      FeatureParallelExecutor* parallel = nullptr,
+      std::shared_ptr<const StereoModelContext> raw_context = {})
+      : camera_(camera),
+        raw_context_(std::move(raw_context)),
+        photometric_stereo_(photometric_stereo),
+        parallel_(parallel) {}
+  std::vector<Observation> Track(const cv::Mat& previous,
+                                 const cv::Mat& current,
+                                 const std::vector<Observation>& features,
+                                 double exposure_gain = 1) const;
+  void MatchStereo(const StereoImages& images,
+                   std::vector<Observation>& features,
+                   bool refine = true) const;
+  void MatchStereo(StereoLkPyramids& stereo_flow,
+                   std::vector<Observation>& features,
+                   bool refine = true) const;
+  std::vector<StereoSeed> PrepareSeeds(const StereoImages& images,
+                                       const StereoFrame& frame,
+                                       int target) const;
+  std::vector<StereoSeed> PrepareSeeds(StereoLkPyramids& stereo_flow,
+                                       const StereoFrame& frame,
+                                       int target) const;
+
+ private:
+  Camera camera_;
+  std::shared_ptr<const StereoModelContext> raw_context_;
+  bool photometric_stereo_ = false;
+  FeatureParallelExecutor* parallel_ = nullptr;
+};
+struct PoseDiagnostics {
+  int inputs = 0, ransac_inliers = 0, refined_inliers = 0;
+};
+class LocalMapSnapshot;
+struct SnapshotRequirements;
+class JointStereoOptimizer;
+struct LocalBaStatistics;
+class StereoOptimizer {
+ public:
+  explicit StereoOptimizer(
+      Camera camera, std::shared_ptr<const StereoFactorFactory> factory = {},
+      TrackingBudget budget = {});
+  bool Track(StereoFrame& frame, const std::vector<Landmark>& points,
+             PoseDiagnostics* diagnostics = nullptr) const;
+  bool TrackWithPointLookup(StereoFrame& frame,
+                            const std::function<Vector3(int)>& point_lookup,
+                            PoseDiagnostics* diagnostics = nullptr) const;
+  // Uses the current validated pose as a seed and falls back to full tracking.
+  bool RefineTrackedWithPointLookup(
+      StereoFrame& frame, const std::function<Vector3(int)>& point_lookup,
+      PoseDiagnostics* diagnostics = nullptr) const;
+  // Returns true only when pose/point values or retained observations change.
+  bool Bundle(std::vector<StereoFrame>& frames, std::vector<Landmark>& points,
+              const std::vector<int>& keyframes, int window, int iterations,
+              const std::function<void()>& checkpoint = {},
+              BundleTiming* timing = nullptr,
+              std::optional<std::chrono::steady_clock::time_point> deadline =
+                  std::nullopt) const;
+
+  bool BundleLocal(std::vector<StereoFrame>& frames,
+                   std::vector<Landmark>& points,
+                   const std::vector<int>& keyframes, int window,
+                   int iterations, const LocalBaBudget& budget,
+                   const JointStereoOptimizer* dense,
+                   const std::function<void()>& checkpoint,
+                   BundleTiming* timing, LocalBaStatistics* statistics) const;
+
+ private:
+  bool TrackUsingPointLookup(StereoFrame& frame,
+                             const std::function<Vector3(int)>& point_lookup,
+                             PoseDiagnostics* diagnostics,
+                             bool refine_tracked_pose) const;
+  bool TryRefineTrackedPose(StereoFrame& frame,
+                            const std::vector<Landmark>& points,
+                            PoseDiagnostics* diagnostics) const;
+  Camera camera_;
+  std::shared_ptr<const StereoFactorFactory> factory_;
+  TrackingBudget budget_;
+};
+struct RelocalizerExportEntry {
+  int frame_id = -1;
+  cv::Mat descriptors;
+  std::vector<int> point_ids;
+};
+
+class Relocalizer {
+ public:
+  Relocalizer();
+  void Remember(const cv::Mat& image, const StereoFrame& frame);
+  void RefreshPoses(const std::vector<StereoFrame>& frames);
+  std::vector<CameraPose> PreparePoses(
+      const std::vector<StereoFrame>& frames) const;
+  void CommitPoses(std::vector<CameraPose>& poses) noexcept;
+  bool Recover(const cv::Mat& image, StereoFrame& frame,
+               const std::vector<Landmark>& points,
+               const StereoOptimizer& optimizer,
+               const std::function<void(StereoFrame&)>& prepare = {}) const;
+  bool RecoverWithPointLookup(
+      const cv::Mat& image, StereoFrame& frame,
+      const std::function<Vector3(int)>& point_lookup,
+      const StereoOptimizer& optimizer,
+      const std::function<void(StereoFrame&)>& prepare) const;
+  SnapshotRequirements Requirements(size_t max_entries,
+                                    size_t max_observations) const;
+  bool Recover(const cv::Mat& image, StereoFrame& frame,
+               const LocalMapSnapshot& snapshot,
+               const StereoOptimizer& optimizer,
+               const std::function<void(StereoFrame&)>& prepare,
+               size_t max_entries) const;
+  void ImportEntry(int frame_id, const CameraPose& pose,
+                   const cv::Mat& descriptors,
+                   const std::vector<int>& point_ids);
+  size_t ResidentBytes() const;
+  std::vector<RelocalizerExportEntry> ExportEntries() const;
+
+ private:
+  friend struct RelocalizerTestPeer;
+  bool RecoverWithTracker(
+      const cv::Mat& image, StereoFrame& frame,
+      const std::function<bool(StereoFrame&)>& track,
+      const std::function<void(StereoFrame&)>& prepare) const;
+  struct Entry {
+    int frame_id = -1;
+    CameraPose pose;
+    cv::Mat descriptors;
+    std::vector<int> point_ids;
+  };
+  cv::Ptr<cv::ORB> orb_;
+  std::vector<Entry> entries_;
+};
+int RunEuroc(int argc, char** argv);
+}  // namespace keyframe
+#endif

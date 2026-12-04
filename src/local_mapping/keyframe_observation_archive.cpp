@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/keyframe_observation_archive.h"
+#include "tiger_vslam/keyframe_observation_archive.h"
 
 #include <chrono>
 #include <fstream>
@@ -7,7 +7,7 @@
 #include <locale>
 #include <sstream>
 
-#include "extras/vslam_keyframe_localization/sha256.h"
+#include "tiger_vslam/sha256.h"
 
 namespace keyframe {
 namespace {

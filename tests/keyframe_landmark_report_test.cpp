@@ -3,9 +3,9 @@
 #include <iostream>
 #include <sstream>
 
-#include "extras/vslam_keyframe_localization/landmark_quality_report.h"
 #include "keyframe_landmark_origins_fixture.h"
 #include "keyframe_test_locale.h"
+#include "tiger_vslam/landmark_quality_report.h"
 
 using namespace keyframe;
 using origins_test::Check;

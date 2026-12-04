@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/local_mapping_backend.h"
+#include "tiger_vslam/local_mapping_backend.h"
 
 #include <algorithm>
 #include <cmath>
@@ -6,9 +6,9 @@
 #include <stdexcept>
 #include <utility>
 
-#include "extras/vslam_keyframe_localization/aliases.h"
-#include "extras/vslam_keyframe_localization/keyframe_observation_archive.h"
-#include "extras/vslam_keyframe_localization/stereo_graph_correction.h"
+#include "tiger_vslam/aliases.h"
+#include "tiger_vslam/keyframe_observation_archive.h"
+#include "tiger_vslam/stereo_graph_correction.h"
 
 namespace keyframe {
 namespace {

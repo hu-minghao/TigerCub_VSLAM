@@ -3,7 +3,7 @@
 #include <iomanip>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/inertial_batch.h"
+#include "tiger_vslam/inertial_batch.h"
 
 namespace keyframe {
 namespace inertial {

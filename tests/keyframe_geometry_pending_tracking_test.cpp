@@ -8,9 +8,9 @@
 #include <string>
 #include <vector>
 
-#include "extras/vslam_keyframe_localization/euroc.h"
-#include "extras/vslam_keyframe_localization/geometry_pending_view.h"
-#include "extras/vslam_keyframe_localization/stereo_graph_correction.h"
+#include "tiger_vslam/euroc.h"
+#include "tiger_vslam/geometry_pending_view.h"
+#include "tiger_vslam/stereo_graph_correction.h"
 
 namespace {
 using keyframe::Camera;

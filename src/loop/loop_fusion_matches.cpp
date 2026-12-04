@@ -1,10 +1,10 @@
-#include "extras/vslam_keyframe_localization/loop_fusion_matches.h"
+#include "tiger_vslam/loop_fusion_matches.h"
 
 #include <cmath>
 #include <stdexcept>
 #include <unordered_set>
 
-#include "extras/vslam_keyframe_localization/stereo_factor_factory.h"
+#include "tiger_vslam/stereo_factor_factory.h"
 
 namespace keyframe {
 namespace {

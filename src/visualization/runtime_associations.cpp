@@ -5,7 +5,7 @@
 #include <utility>
 #include <vector>
 
-#include "extras/vslam_keyframe_localization/runtime_views.h"
+#include "tiger_vslam/runtime_views.h"
 
 namespace keyframe {
 namespace {

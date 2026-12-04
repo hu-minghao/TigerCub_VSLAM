@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/observation_noise.h"
+#include "tiger_vslam/observation_noise.h"
 
 #include <Eigen/Cholesky>
 #include <cmath>
@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <utility>
 
-#include "extras/vslam_keyframe_localization/sha256.h"
+#include "tiger_vslam/sha256.h"
 
 namespace keyframe {
 namespace {

@@ -4,7 +4,7 @@
 #include <cmath>
 #include <string>
 
-#include "extras/vslam_keyframe_localization/runtime_views.h"
+#include "tiger_vslam/runtime_views.h"
 namespace keyframe {
 namespace {
 QString StageName(const std::string& stage) {

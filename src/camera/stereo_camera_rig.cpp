@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/stereo_camera_rig.h"
+#include "tiger_vslam/stereo_camera_rig.h"
 
 #include <algorithm>
 #include <cmath>

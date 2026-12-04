@@ -4,7 +4,7 @@
 #include <stdexcept>
 #include <utility>
 
-#include "extras/vslam_keyframe_localization/aliases_internal.h"
+#include "tiger_vslam/aliases_internal.h"
 
 namespace keyframe {
 int SparseRoot(const std::map<int, AliasNode>& nodes, int key) {

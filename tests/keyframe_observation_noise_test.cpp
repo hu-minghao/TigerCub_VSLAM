@@ -4,9 +4,9 @@
 #include <limits>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/observation_contract.h"
-#include "extras/vslam_keyframe_localization/observation_noise.h"
 #include "keyframe_test_locale.h"
+#include "tiger_vslam/observation_contract.h"
+#include "tiger_vslam/observation_noise.h"
 
 namespace {
 using namespace keyframe;

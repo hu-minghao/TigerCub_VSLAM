@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/keyframe_neighborhood.h"
+#include "tiger_vslam/keyframe_neighborhood.h"
 
 #include <algorithm>
 #include <cmath>

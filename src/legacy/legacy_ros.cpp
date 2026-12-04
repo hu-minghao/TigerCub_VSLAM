@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/legacy.h"
+#include "tiger_vslam/legacy.h"
 
 #ifdef VSLAM_WITH_ROS
 #include <cv_bridge/cv_bridge.h>
@@ -52,13 +52,13 @@ class RosVslamNode {
     debug_publisher_ = private_transport_.advertise("debug_image", 2);
     path_.header.frame_id = map_frame_;
     if (calibration_.fixed)
-      ROS_INFO_STREAM("Keyframe VSLAM listening to "
+      ROS_INFO_STREAM("TigerVSLAM listening to "
                       << image_topic << " with " << calibration_.name
                       << " calibration, undistort="
                       << (calibration_.undistort ? "true" : "false")
                       << ", frame_stride=" << frame_stride_);
     else
-      ROS_INFO_STREAM("Keyframe VSLAM listening to "
+      ROS_INFO_STREAM("TigerVSLAM listening to "
                       << image_topic << " and " << camera_info_topic
                       << ", frame_stride=" << frame_stride_);
   }
@@ -137,7 +137,7 @@ class RosVslamNode {
                                << " inliers=" << result.record.inliers
                                << " map=" << result.record.map_size);
     } catch (const std::exception& error) {
-      ROS_ERROR_STREAM("VSLAM frame failed: " << error.what());
+      ROS_ERROR_STREAM("TigerVSLAM frame failed: " << error.what());
     }
   }
   void publish_pose_and_map(const FrameRecord& record, const ros::Time& stamp) {
@@ -193,8 +193,7 @@ class RosVslamNode {
 };
 
 void show_ros_viewer(KeyframeVslam& slam, RosVslamNode& adapter) {
-  pangolin::CreateWindowAndBind("Keyframe VSLAM | live ROS tracking", 1600,
-                                950);
+  pangolin::CreateWindowAndBind("TigerVSLAM | live ROS tracking", 1600, 950);
   glEnable(GL_DEPTH_TEST);
   glClearColor(.04f, .05f, .08f, 1);
   auto& panel = pangolin::CreatePanel("ui").SetBounds(
@@ -285,7 +284,7 @@ int run_ros_mode(int argc, char** argv, KeyframeVslam& slam,
                  const CameraCalibration& calibration, int frame_stride,
                  bool no_gui) {
 #ifdef VSLAM_WITH_ROS
-  ros::init(argc, argv, "vslam_keyframe_localization");
+  ros::init(argc, argv, "tiger_vslam");
   ros::NodeHandle node, private_node("~");
   private_node.param("local_ba_window", slam.config().local_ba_window,
                      slam.config().local_ba_window);

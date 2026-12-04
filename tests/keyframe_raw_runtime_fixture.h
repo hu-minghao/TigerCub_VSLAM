@@ -6,7 +6,7 @@
 #include <opencv2/imgproc.hpp>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/euroc.h"
+#include "tiger_vslam/euroc.h"
 namespace keyframe {
 inline void RawRuntimeFixture(const std::filesystem::path& root) {
   cv::Mat left(480, 640, CV_8U), right;

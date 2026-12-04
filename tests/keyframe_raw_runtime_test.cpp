@@ -9,11 +9,13 @@
 #include <iostream>
 #include <sstream>
 
-#include "extras/vslam_keyframe_localization/local_ba_neighborhood.h"
-#include "extras/vslam_keyframe_localization/map_export.h"
-#include "extras/vslam_keyframe_localization/observation_contract.h"
-#include "extras/vslam_keyframe_localization/runtime_window.h"
 #include "keyframe_raw_runtime_fixture.h"
+#include "tiger_vslam/local_ba_neighborhood.h"
+#include "tiger_vslam/map_export.h"
+#include "tiger_vslam/observation_contract.h"
+#include "tiger_vslam/runtime_window.h"
+#include "tiger_vslam/stereo_input.h"
+#include "tiger_vslam/stereo_model_context.h"
 
 namespace {
 using namespace keyframe;
@@ -103,7 +105,20 @@ void Finished(QApplication& app, RuntimeController& c) {
 void Run(QApplication& app, const std::filesystem::path& dataset,
          const std::filesystem::path& output, StereoConfig config,
          bool synthetic) {
-  RuntimeController c(dataset, output / "gui", config);
+  EurocReader reader(dataset, StereoImageMode::kRawModel);
+  std::shared_ptr<const StereoSequence> sequence;
+  if (synthetic) {
+    const auto& physical = *reader.physicalModel();
+    const auto& rig = physical.rig();
+    const StereoRigCalibration calibration{
+        rig.left().calibration(), rig.right().calibration(),
+        physical.bodyFromLeft(), physical.bodyFromRight(), config.image_mode};
+    sequence = std::make_shared<const StereoSequence>(
+        OpenStereoFolders({dataset / "cam0/data", dataset / "cam1/data",
+                           dataset / "cam0/data.csv"},
+                          calibration));
+  }
+  RuntimeController c(dataset, output / "gui", config, sequence);
   RuntimeWindow w(c);
   w.show();
   app.processEvents();
@@ -120,7 +135,6 @@ void Run(QApplication& app, const std::filesystem::path& dataset,
             first->trajectory[0].pose.rotation.isIdentity() &&
             first->trajectory[0].pose.translation.isZero(),
         "Raw first step must expose original physical camera pose");
-  EurocReader reader(dataset, StereoImageMode::kRawModel);
   const auto original = reader.Read(0);
   Check(cv::norm(first->images.left, original.left) == 0 &&
             cv::norm(first->images.right, original.right) == 0,

@@ -2,7 +2,7 @@
 #include <stdexcept>
 #include <thread>
 
-#include "extras/vslam_keyframe_localization/observation_store_internal.h"
+#include "tiger_vslam/observation_store_internal.h"
 
 namespace keyframe {
 struct PreparedObservationWrite::Impl {

@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/stereo_local_map.h"
+#include "tiger_vslam/stereo_local_map.h"
 
 #include <algorithm>
 #include <unordered_set>

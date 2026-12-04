@@ -2,7 +2,7 @@
 #include <stdexcept>
 #include <utility>
 
-#include "extras/vslam_keyframe_localization/euroc.h"
+#include "tiger_vslam/euroc.h"
 
 namespace keyframe {
 bool StereoOptimizer::TrackWithPointLookup(

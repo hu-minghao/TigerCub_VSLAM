@@ -1,7 +1,7 @@
 #include <algorithm>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/indexed_fusion_internal.h"
+#include "tiger_vslam/indexed_fusion_internal.h"
 
 namespace keyframe {
 IndexedObserverState::IndexedObserverState(

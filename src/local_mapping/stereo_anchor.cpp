@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/stereo_anchor.h"
+#include "tiger_vslam/stereo_anchor.h"
 
 #include <Eigen/Cholesky>
 #include <algorithm>
@@ -7,9 +7,9 @@
 #include <opencv2/imgproc.hpp>
 #include <unordered_set>
 
-#include "extras/vslam_keyframe_localization/feature_parallel.h"
-#include "extras/vslam_keyframe_localization/local_map_snapshot.h"
-#include "extras/vslam_keyframe_localization/stereo_patch_geometry.h"
+#include "tiger_vslam/feature_parallel.h"
+#include "tiger_vslam/local_map_snapshot.h"
+#include "tiger_vslam/stereo_patch_geometry.h"
 
 namespace keyframe {
 namespace {

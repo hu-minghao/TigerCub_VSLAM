@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/stereo_image_prefetch.h"
+#include "tiger_vslam/stereo_image_prefetch.h"
 
 #include <algorithm>
 #include <chrono>

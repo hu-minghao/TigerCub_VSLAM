@@ -1,7 +1,7 @@
 #include <iostream>
 
-#include "extras/vslam_keyframe_localization/local_multiview_refinement.h"
 #include "keyframe_landmark_origins_fixture.h"
+#include "tiger_vslam/local_multiview_refinement.h"
 
 namespace {
 using namespace keyframe;

@@ -1,10 +1,10 @@
-#include "extras/vslam_keyframe_localization/stereo_keyframe.h"
+#include "tiger_vslam/stereo_keyframe.h"
 
 #include <cmath>
 #include <stdexcept>
 #include <utility>
 
-#include "extras/vslam_keyframe_localization/stereo_model_context.h"
+#include "tiger_vslam/stereo_model_context.h"
 
 namespace keyframe {
 StereoKeyframeInserter::StereoKeyframeInserter(

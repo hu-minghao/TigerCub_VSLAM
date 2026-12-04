@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/stereo_loop.h"
+#include "tiger_vslam/stereo_loop.h"
 
 #include <algorithm>
 #include <array>

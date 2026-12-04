@@ -7,12 +7,12 @@
 #include <string>
 #include <vector>
 
-#include "extras/vslam_keyframe_localization/euroc.h"
-#include "extras/vslam_keyframe_localization/loop_bow.h"
-#include "extras/vslam_keyframe_localization/loop_features.h"
-#include "extras/vslam_keyframe_localization/runtime_data.h"
-#include "extras/vslam_keyframe_localization/stereo_pipeline_config.h"
-#include "extras/vslam_keyframe_localization/trajectory_output.h"
+#include "tiger_vslam/euroc.h"
+#include "tiger_vslam/loop_bow.h"
+#include "tiger_vslam/loop_features.h"
+#include "tiger_vslam/runtime_data.h"
+#include "tiger_vslam/stereo_pipeline_config.h"
+#include "tiger_vslam/trajectory_output.h"
 
 namespace {
 void Check(bool condition, const std::string& message) {

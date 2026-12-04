@@ -11,9 +11,9 @@
 #include <string>
 #include <vector>
 
-#include "extras/vslam_keyframe_localization/global_loop_detector.h"
-#include "extras/vslam_keyframe_localization/loop_bow.h"
-#include "extras/vslam_keyframe_localization/loop_place_index.h"
+#include "tiger_vslam/global_loop_detector.h"
+#include "tiger_vslam/loop_bow.h"
+#include "tiger_vslam/loop_place_index.h"
 
 namespace {
 using keyframe::Camera;

@@ -5,7 +5,7 @@
 #include <string>
 #include <type_traits>
 
-#include "extras/vslam_keyframe_localization/geometry_store.h"
+#include "tiger_vslam/geometry_store.h"
 
 namespace {
 using keyframe::CameraPose;

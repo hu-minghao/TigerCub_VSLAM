@@ -9,12 +9,12 @@
 #include <stdexcept>
 #include <unordered_map>
 
-#include "extras/vslam_keyframe_localization/local_map_snapshot.h"
-#include "extras/vslam_keyframe_localization/runtime_data.h"
-#include "extras/vslam_keyframe_localization/stereo_factor_factory.h"
-#include "extras/vslam_keyframe_localization/stereo_pipeline_config.h"
-#include "extras/vslam_keyframe_localization/stereo_temporal_cycle.h"
 #include "keyframe_frontend_fixture.h"
+#include "tiger_vslam/local_map_snapshot.h"
+#include "tiger_vslam/runtime_data.h"
+#include "tiger_vslam/stereo_factor_factory.h"
+#include "tiger_vslam/stereo_pipeline_config.h"
+#include "tiger_vslam/stereo_temporal_cycle.h"
 
 // Test-only link interposition injects one failure after real stereo matching
 // and filtering. Normal Track still uses the real optimizer. No estimator API

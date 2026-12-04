@@ -1,11 +1,11 @@
-#include "extras/vslam_keyframe_localization/fisheye/camera_model.h"
+#include "tiger_vslam/fisheye/camera_model.h"
 
 #include <algorithm>
 #include <limits>
 #include <stdexcept>
 #include <vector>
 
-#include "extras/vslam_keyframe_localization/polynomial_roots.h"
+#include "tiger_vslam/polynomial_roots.h"
 namespace keyframe {
 namespace fisheye {
 KannalaBrandt4::KannalaBrandt4(const Params& p) : params_(p) {

@@ -3,10 +3,10 @@
 #include <map>
 #include <sstream>
 
-#include "extras/vslam_keyframe_localization/frontend_telemetry.h"
-#include "extras/vslam_keyframe_localization/runtime_data.h"
-#include "extras/vslam_keyframe_localization/tracking_result.h"
 #include "keyframe_frontend_fixture.h"
+#include "tiger_vslam/frontend_telemetry.h"
+#include "tiger_vslam/runtime_data.h"
+#include "tiger_vslam/tracking_result.h"
 namespace {
 using namespace keyframe;
 using keyframe_test::Check;

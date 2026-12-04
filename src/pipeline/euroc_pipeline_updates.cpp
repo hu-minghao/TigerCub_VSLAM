@@ -1,12 +1,12 @@
-#include "extras/vslam_keyframe_localization/euroc_pipeline_updates.h"
+#include "tiger_vslam/euroc_pipeline_updates.h"
 
 #include <algorithm>
 
-#include "extras/vslam_keyframe_localization/cross_keyframe_landmarks.h"
-#include "extras/vslam_keyframe_localization/local_ba_controller.h"
-#include "extras/vslam_keyframe_localization/local_multiview_refinement.h"
-#include "extras/vslam_keyframe_localization/stereo_map_fusion.h"
-#include "extras/vslam_keyframe_localization/stereo_triangulation.h"
+#include "tiger_vslam/cross_keyframe_landmarks.h"
+#include "tiger_vslam/local_ba_controller.h"
+#include "tiger_vslam/local_multiview_refinement.h"
+#include "tiger_vslam/stereo_map_fusion.h"
+#include "tiger_vslam/stereo_triangulation.h"
 
 namespace keyframe {
 void RefreshBackendLoad(LocalMappingBackend& backend,

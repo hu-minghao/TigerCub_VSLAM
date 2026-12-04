@@ -5,9 +5,9 @@
 #include <mutex>
 #include <thread>
 
-#include "extras/vslam_keyframe_localization/bundle_worker.h"
-#include "extras/vslam_keyframe_localization/stereo_factor_factory.h"
 #include "keyframe_frontend_fixture.h"
+#include "tiger_vslam/bundle_worker.h"
+#include "tiger_vslam/stereo_factor_factory.h"
 namespace backend_load_test {
 using namespace keyframe;
 using namespace std::chrono_literals;

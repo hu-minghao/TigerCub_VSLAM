@@ -3,10 +3,10 @@
 #include <iterator>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/bundle_worker.h"
-#include "extras/vslam_keyframe_localization/frontend_telemetry.h"
-#include "extras/vslam_keyframe_localization/keyframe_event_stream.h"
-#include "extras/vslam_keyframe_localization/local_mapping_backend.h"
+#include "tiger_vslam/bundle_worker.h"
+#include "tiger_vslam/frontend_telemetry.h"
+#include "tiger_vslam/keyframe_event_stream.h"
+#include "tiger_vslam/local_mapping_backend.h"
 using namespace keyframe;
 namespace {
 void Check(bool b, const char* m) {

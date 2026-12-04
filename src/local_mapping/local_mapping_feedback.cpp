@@ -1,8 +1,8 @@
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/bundle_worker.h"
-#include "extras/vslam_keyframe_localization/local_mapping_backend.h"
-#include "extras/vslam_keyframe_localization/stereo_map_fusion.h"
+#include "tiger_vslam/bundle_worker.h"
+#include "tiger_vslam/local_mapping_backend.h"
+#include "tiger_vslam/stereo_map_fusion.h"
 namespace keyframe {
 bool LocalMappingBackend::SynchronizeLandmarkAliases(
     const StereoMapFusion& fusion) {

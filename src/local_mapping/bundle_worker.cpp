@@ -1,10 +1,10 @@
-#include "extras/vslam_keyframe_localization/bundle_worker.h"
+#include "tiger_vslam/bundle_worker.h"
 
 #include <algorithm>
 #include <stdexcept>
 #include <utility>
 
-#include "extras/vslam_keyframe_localization/stereo_factor_factory.h"
+#include "tiger_vslam/stereo_factor_factory.h"
 namespace keyframe {
 namespace {
 BundleSubmitMetrics Sum(BundleSubmitMetrics total,

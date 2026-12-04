@@ -14,8 +14,8 @@
 #include <sstream>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/map_export.h"
-#include "extras/vslam_keyframe_localization/runtime_window.h"
+#include "tiger_vslam/map_export.h"
+#include "tiger_vslam/runtime_window.h"
 
 namespace {
 using namespace keyframe;

@@ -4,7 +4,7 @@
 #include <opencv2/calib3d.hpp>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/image_geometry.h"
+#include "tiger_vslam/image_geometry.h"
 
 namespace {
 void Check(bool value, const char* message) {

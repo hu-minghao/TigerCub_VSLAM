@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/stereo_map_fusion.h"
+#include "tiger_vslam/stereo_map_fusion.h"
 
 #include <algorithm>
 #include <cmath>

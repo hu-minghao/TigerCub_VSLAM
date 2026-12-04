@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/final_loop_detection.h"
+#include "tiger_vslam/final_loop_detection.h"
 
 #include <algorithm>
 #include <cmath>
@@ -9,10 +9,10 @@
 #include <tuple>
 #include <utility>
 
-#include "extras/vslam_keyframe_localization/async_loop_session.h"
-#include "extras/vslam_keyframe_localization/local_mapping_backend.h"
-#include "extras/vslam_keyframe_localization/loop_bow.h"
-#include "extras/vslam_keyframe_localization/loop_place_index.h"
+#include "tiger_vslam/async_loop_session.h"
+#include "tiger_vslam/local_mapping_backend.h"
+#include "tiger_vslam/loop_bow.h"
+#include "tiger_vslam/loop_place_index.h"
 
 namespace keyframe {
 namespace {
@@ -100,7 +100,8 @@ const VerifiedCandidate* ClosestEvidence(
   return closest;
 }
 
-std::optional<StereoImages> ReadImages(const EurocReader& reader, int frame) {
+std::optional<StereoImages> ReadImages(const StereoSequence& reader,
+                                       int frame) {
   try {
     return reader.Read(frame);
   } catch (const std::runtime_error&) {
@@ -155,7 +156,7 @@ bool StronglyCovisible(const std::vector<int>& first,
 
 class FinalLoopFeatureCache {
  public:
-  FinalLoopFeatureCache(const EurocReader& reader,
+  FinalLoopFeatureCache(const StereoSequence& reader,
                         const LocalMappingBackend& owner,
                         const StereoMapFusion& fusion,
                         FeatureParallelExecutor& parallel, int feature_count)
@@ -189,7 +190,7 @@ class FinalLoopFeatureCache {
   }
 
  private:
-  const EurocReader& reader_;
+  const StereoSequence& reader_;
   const LocalMappingBackend& owner_;
   const StereoMapFusion& fusion_;
   FeatureParallelExecutor& parallel_;
@@ -395,7 +396,7 @@ FinalLoopDetectionResult detail::VerifyFinalLoopGroups(
 }
 
 FinalLoopDetectionResult DetectFinalLoops(
-    EurocReader& reader, LocalMappingBackend& owner,
+    const StereoSequence& reader, LocalMappingBackend& owner,
     const AsyncLoopSession& online, const StereoConfig& config,
     const std::function<void()>& checkpoint,
     const std::function<void(int, int)>& progress) {

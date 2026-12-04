@@ -4,9 +4,9 @@
 #include <set>
 #include <sstream>
 
-#include "extras/vslam_keyframe_localization/local_mapping_backend.h"
-#include "extras/vslam_keyframe_localization/runtime_data.h"
 #include "keyframe_frontend_fixture.h"
+#include "tiger_vslam/local_mapping_backend.h"
+#include "tiger_vslam/runtime_data.h"
 
 namespace {
 using namespace keyframe;

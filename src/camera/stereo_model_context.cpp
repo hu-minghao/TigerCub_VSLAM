@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/stereo_model_context.h"
+#include "tiger_vslam/stereo_model_context.h"
 
 #include <cmath>
 #include <iomanip>
@@ -6,7 +6,7 @@
 #include <sstream>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/sha256.h"
+#include "tiger_vslam/sha256.h"
 namespace keyframe {
 namespace {
 void Validate(const Eigen::Matrix4d& t) {

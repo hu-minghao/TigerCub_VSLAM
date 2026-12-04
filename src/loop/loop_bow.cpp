@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/loop_bow.h"
+#include "tiger_vslam/loop_bow.h"
 
 #include <algorithm>
 #include <array>

@@ -6,8 +6,8 @@
 #include <stdexcept>
 #include <thread>
 
-#include "extras/vslam_keyframe_localization/local_map_snapshot.h"
-#include "extras/vslam_keyframe_localization/local_mapping_backend.h"
+#include "tiger_vslam/local_map_snapshot.h"
+#include "tiger_vslam/local_mapping_backend.h"
 using namespace keyframe;
 namespace {
 void Check(bool b, const char* m) {

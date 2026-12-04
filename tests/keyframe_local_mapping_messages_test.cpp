@@ -4,7 +4,7 @@
 #include <thread>
 #include <variant>
 
-#include "extras/vslam_keyframe_localization/local_mapping_messages.h"
+#include "tiger_vslam/local_mapping_messages.h"
 
 namespace {
 using namespace keyframe;

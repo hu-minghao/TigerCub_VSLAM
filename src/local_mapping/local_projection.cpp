@@ -4,9 +4,9 @@
 #include <stdexcept>
 #include <unordered_set>
 
-#include "extras/vslam_keyframe_localization/keyframe_neighborhood.h"
-#include "extras/vslam_keyframe_localization/stereo_local_map.h"
-#include "extras/vslam_keyframe_localization/stereo_patch_geometry.h"
+#include "tiger_vslam/keyframe_neighborhood.h"
+#include "tiger_vslam/stereo_local_map.h"
+#include "tiger_vslam/stereo_patch_geometry.h"
 namespace keyframe {
 namespace {
 bool Inside(const Eigen::Vector2d& p, const cv::Mat& image) {

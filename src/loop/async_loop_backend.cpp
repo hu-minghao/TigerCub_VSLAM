@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/async_loop_backend.h"
+#include "tiger_vslam/async_loop_backend.h"
 
 #include <algorithm>
 #include <chrono>
@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <utility>
 
-#include "extras/vslam_keyframe_localization/stereo_loop_geometry.h"
+#include "tiger_vslam/stereo_loop_geometry.h"
 
 namespace keyframe {
 namespace {
@@ -45,12 +45,12 @@ void WriteMatchEvidence(const std::filesystem::path& output_path,
 
 AsyncLoopBackend::AsyncLoopBackend(const Camera& camera,
                                    const StereoConfig& config,
-                                   const std::filesystem::path& dataset_path,
+                                   const StereoSequence& sequence,
                                    const std::filesystem::path& output_path,
                                    EventSink event_sink)
     : camera_(camera),
       config_(config),
-      reader_(dataset_path, config.image_mode),
+      reader_(sequence),
       output_path_(output_path),
       event_sink_(std::move(event_sink)),
       parallel_(config_.backend_threads),

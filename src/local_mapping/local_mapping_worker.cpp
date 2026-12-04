@@ -1,31 +1,31 @@
-#include "extras/vslam_keyframe_localization/local_mapping_worker.h"
+#include "tiger_vslam/local_mapping_worker.h"
 
 #include <stdexcept>
 #include <utility>
 
-#include "extras/vslam_keyframe_localization/bundle_worker.h"
-#include "extras/vslam_keyframe_localization/cross_keyframe_landmarks.h"
-#include "extras/vslam_keyframe_localization/euroc_pipeline_updates.h"
-#include "extras/vslam_keyframe_localization/keyframe_event_stream.h"
-#include "extras/vslam_keyframe_localization/keyframe_lifecycle.h"
-#include "extras/vslam_keyframe_localization/keyframe_observation_archive.h"
-#include "extras/vslam_keyframe_localization/local_ba_controller.h"
-#include "extras/vslam_keyframe_localization/local_ba_scheduler.h"
-#include "extras/vslam_keyframe_localization/local_map_snapshot.h"
-#include "extras/vslam_keyframe_localization/local_mapping_backend.h"
-#include "extras/vslam_keyframe_localization/local_multiview_refinement.h"
-#include "extras/vslam_keyframe_localization/online_odometry.h"
-#include "extras/vslam_keyframe_localization/runtime_cancellation.h"
-#include "extras/vslam_keyframe_localization/stereo_model_context.h"
-#include "extras/vslam_keyframe_localization/stereo_pipeline_config.h"
-#include "extras/vslam_keyframe_localization/stereo_triangulation.h"
+#include "tiger_vslam/bundle_worker.h"
+#include "tiger_vslam/cross_keyframe_landmarks.h"
+#include "tiger_vslam/euroc_pipeline_updates.h"
+#include "tiger_vslam/keyframe_event_stream.h"
+#include "tiger_vslam/keyframe_lifecycle.h"
+#include "tiger_vslam/keyframe_observation_archive.h"
+#include "tiger_vslam/local_ba_controller.h"
+#include "tiger_vslam/local_ba_scheduler.h"
+#include "tiger_vslam/local_map_snapshot.h"
+#include "tiger_vslam/local_mapping_backend.h"
+#include "tiger_vslam/local_multiview_refinement.h"
+#include "tiger_vslam/online_odometry.h"
+#include "tiger_vslam/runtime_cancellation.h"
+#include "tiger_vslam/stereo_model_context.h"
+#include "tiger_vslam/stereo_pipeline_config.h"
+#include "tiger_vslam/stereo_triangulation.h"
 
 namespace keyframe {
 LocalMappingWorker::LocalMappingWorker(
     Camera camera, const StereoConfig& config, SessionId session,
     std::shared_ptr<const StereoFactorFactory> factory,
     std::filesystem::path output, LocalMappingWorkerMode mode,
-    EurocReader* reader, std::filesystem::path dataset, PipelineHooks hooks,
+    const StereoSequence* reader, std::filesystem::path, PipelineHooks hooks,
     Relocalizer* relocalizer, FrontendTelemetry* telemetry)
     : mode_(mode),
       camera_(camera),
@@ -34,7 +34,6 @@ LocalMappingWorker::LocalMappingWorker(
       factory_(std::move(factory)),
       output_(std::move(output)),
       reader_(reader),
-      dataset_(std::move(dataset)),
       hooks_(std::move(hooks)),
       relocalizer_(relocalizer),
       telemetry_(telemetry),
@@ -83,7 +82,7 @@ void LocalMappingWorker::Construct() {
     if (!relocalizer_)
       throw std::invalid_argument("Async loop closure requires relocalizer");
     async_session_ = std::make_unique<AsyncLoopSession>(
-        camera_, config_, dataset_, output_, config_.profile_frontend,
+        camera_, config_, *reader_, output_, config_.profile_frontend,
         reader_->rectification());
   }
 }

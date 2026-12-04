@@ -4,9 +4,9 @@
 #include <sstream>
 #include <thread>
 
-#include "extras/vslam_keyframe_localization/runtime_data.h"
-#include "extras/vslam_keyframe_localization/stereo_image_prefetch.h"
 #include "keyframe_frontend_fixture.h"
+#include "tiger_vslam/runtime_data.h"
+#include "tiger_vslam/stereo_image_prefetch.h"
 
 namespace {
 using namespace keyframe;

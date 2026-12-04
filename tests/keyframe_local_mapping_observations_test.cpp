@@ -5,9 +5,9 @@
 #include <stdexcept>
 #include <thread>
 
-#include "extras/vslam_keyframe_localization/bundle_worker.h"
-#include "extras/vslam_keyframe_localization/local_map_snapshot.h"
-#include "extras/vslam_keyframe_localization/local_mapping_backend.h"
+#include "tiger_vslam/bundle_worker.h"
+#include "tiger_vslam/local_map_snapshot.h"
+#include "tiger_vslam/local_mapping_backend.h"
 
 namespace {
 thread_local long allocation_budget = -1;

@@ -1,44 +1,51 @@
-add_executable(vslam_keyframe_localization src/app/keyframe_vslam.cpp)
-target_link_libraries(vslam_keyframe_localization PRIVATE vslam_geometry_viewer vslam_ceres)
-set_target_properties(vslam_keyframe_localization PROPERTIES
+add_executable(tiger_vslam src/app/tiger_vslam.cpp)
+if(VSLAM_ENABLE_QT_GUI)
+  set_target_properties(tiger_vslam PROPERTIES AUTORCC ON)
+  target_sources(tiger_vslam PRIVATE resources/tiger_vslam.qrc)
+endif()
+if(VSLAM_ENABLE_LEGACY)
+  target_link_libraries(tiger_vslam PRIVATE tiger_vslam_geometry_viewer)
+  target_compile_definitions(tiger_vslam PRIVATE VSLAM_WITH_LEGACY=1)
+endif()
+set_target_properties(tiger_vslam PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/extras")
 
-add_library(keyframe_stereo STATIC
+add_library(tiger_vslam_stereo STATIC
   src/local_mapping/local_ba_scheduler.cpp
-  include/extras/vslam_keyframe_localization/local_ba_scheduler.h
+  include/tiger_vslam/local_ba_scheduler.h
   src/local_mapping/local_ba_controller.cpp
-  include/extras/vslam_keyframe_localization/local_ba_controller.h
+  include/tiger_vslam/local_ba_controller.h
   src/local_mapping/keyframe_lifecycle.cpp
-  include/extras/vslam_keyframe_localization/keyframe_lifecycle.h
+  include/tiger_vslam/keyframe_lifecycle.h
   src/map/long_term_map.cpp
   src/map/long_term_map_runtime.cpp
-  include/extras/vslam_keyframe_localization/long_term_map.h
+  include/tiger_vslam/long_term_map.h
   src/local_mapping/keyframe_neighborhood.cpp
   src/local_mapping/local_ba_neighborhood.cpp
   src/local_mapping/local_bundle_budget.cpp
-  include/extras/vslam_keyframe_localization/local_ba_neighborhood.h
-  include/extras/vslam_keyframe_localization/local_bundle_budget.h
+  include/tiger_vslam/local_ba_neighborhood.h
+  include/tiger_vslam/local_bundle_budget.h
   src/local_mapping/local_mapping_feedback.cpp
   src/local_mapping/local_projection.cpp
   src/frontend/snapshot_relocalization.cpp
   src/local_mapping/local_map_snapshot.cpp
   src/local_mapping/local_map_selector.cpp
-  include/extras/vslam_keyframe_localization/local_map_snapshot.h
-  include/extras/vslam_keyframe_localization/tracking_budget.h
+  include/tiger_vslam/local_map_snapshot.h
+  include/tiger_vslam/tracking_budget.h
   src/local_mapping/keyframe_event_stream.cpp
-  include/extras/vslam_keyframe_localization/keyframe_event_stream.h
+  include/tiger_vslam/keyframe_event_stream.h
   src/pipeline/euroc_keyframe_mapping.cpp
-  include/extras/vslam_keyframe_localization/euroc_keyframe_mapping.h
+  include/tiger_vslam/euroc_keyframe_mapping.h
   src/pipeline/euroc_pipeline_updates.cpp
-  include/extras/vslam_keyframe_localization/euroc_pipeline_updates.h
+  include/tiger_vslam/euroc_pipeline_updates.h
   src/local_mapping/keyframe_observation_archive.cpp
   src/local_mapping/local_mapping_backend.cpp
-  include/extras/vslam_keyframe_localization/local_mapping_backend.h
+  include/tiger_vslam/local_mapping_backend.h
   src/local_mapping/local_mapping_lifecycle.cpp
   src/local_mapping/local_mapping_observations.cpp
   src/frontend/keyframe_policy.cpp
-  include/extras/vslam_keyframe_localization/keyframe_policy.h
-  include/extras/vslam_keyframe_localization/local_mapping_types.h
+  include/tiger_vslam/keyframe_policy.h
+  include/tiger_vslam/local_mapping_types.h
   src/frontend/frame_tracker.cpp
   src/frontend/tracking_result.cpp
   src/camera/observation_noise.cpp
@@ -58,6 +65,7 @@ add_library(keyframe_stereo STATIC
   src/camera/pinhole_camera.cpp
   src/camera/fisheye/camera_model.cpp
   src/io/euroc_reader.cpp
+  src/io/stereo_input.cpp
   src/io/stereo_image_prefetch.cpp
   src/io/image_input_log.cpp
   src/frontend/stereo_temporal_cycle.cpp
@@ -146,16 +154,28 @@ add_library(keyframe_stereo STATIC
   src/loop/final_loop_refinement.cpp
   src/pipeline/euroc_pipeline_finish.cpp
   src/pipeline/euroc_pipeline.cpp)
-target_link_libraries(keyframe_stereo PUBLIC vslam_demo_options vslam_ceres Threads::Threads ${OpenCV_LIBS})
-target_include_directories(keyframe_stereo SYSTEM PUBLIC ${OpenCV_INCLUDE_DIRS})
+target_link_libraries(tiger_vslam_stereo
+  PUBLIC tiger_vslam_options tiger_vslam_ceres Threads::Threads
+         opencv_core opencv_imgproc opencv_imgcodecs opencv_features2d opencv_calib3d opencv_video
+  PRIVATE yaml-cpp)
+target_include_directories(tiger_vslam_stereo SYSTEM PUBLIC ${OpenCV_INCLUDE_DIRS})
 if(fbow_FOUND AND TARGET fbow::fbow)
-  target_link_libraries(keyframe_stereo PRIVATE fbow::fbow)
-  target_compile_definitions(keyframe_stereo PRIVATE KEYFRAME_WITH_FBOW=1)
+  target_link_libraries(tiger_vslam_stereo PRIVATE fbow::fbow)
+  target_compile_definitions(tiger_vslam_stereo PRIVATE KEYFRAME_WITH_FBOW=1)
   message(STATUS "FBoW ${fbow_VERSION} enabled for global loop vocabulary support")
 else()
   message(STATUS "FBoW not found; global loop vocabulary support is unavailable")
 endif()
-add_library(keyframe_runtime STATIC
+add_library(tiger_vslam_run_logging STATIC src/app/run_logging.cpp)
+target_link_libraries(tiger_vslam_run_logging PUBLIC tiger_vslam_stereo)
+add_library(tiger_vslam_runtime INTERFACE)
+target_link_libraries(tiger_vslam_runtime INTERFACE tiger_vslam_run_logging)
+if(VSLAM_ENABLE_QT_GUI OR VSLAM_ENABLE_ROS)
+  add_library(tiger_vslam_feature_history STATIC src/visualization/feature_history.cpp)
+  target_link_libraries(tiger_vslam_feature_history PUBLIC tiger_vslam_stereo)
+endif()
+if(VSLAM_ENABLE_QT_GUI)
+add_library(tiger_vslam_qt STATIC
   src/visualization/runtime_resources.cpp
   src/visualization/runtime_data.cpp
   src/visualization/runtime_associations.cpp
@@ -170,11 +190,15 @@ add_library(keyframe_runtime STATIC
   src/visualization/runtime_window_refresh.cpp
   src/visualization/runtime_window_export.cpp
   src/visualization/runtime_window.cpp)
-target_link_libraries(keyframe_runtime PUBLIC keyframe_stereo Qt5::Widgets Threads::Threads)
-target_link_libraries(vslam_keyframe_localization PRIVATE keyframe_runtime)
-target_sources(vslam_keyframe_localization PRIVATE
+target_link_libraries(tiger_vslam_qt PUBLIC tiger_vslam_run_logging tiger_vslam_feature_history Qt5::Widgets opencv_freetype)
+target_compile_definitions(tiger_vslam_qt PUBLIC VSLAM_WITH_QT_GUI=1)
+target_link_libraries(tiger_vslam_runtime INTERFACE tiger_vslam_qt)
+endif()
+target_link_libraries(tiger_vslam PRIVATE tiger_vslam_runtime)
+target_sources(tiger_vslam PRIVATE
   src/app/euroc_cli.cpp)
-target_sources(vslam_keyframe_localization PRIVATE
+if(VSLAM_ENABLE_LEGACY)
+target_sources(tiger_vslam PRIVATE
   src/legacy/legacy_initialization.cpp
   src/legacy/legacy_tracking.cpp
   src/legacy/legacy_mapping.cpp
@@ -184,3 +208,4 @@ target_sources(vslam_keyframe_localization PRIVATE
   src/legacy/legacy_input.cpp
   src/legacy/legacy_viewer.cpp
   src/legacy/legacy_ros.cpp)
+endif()

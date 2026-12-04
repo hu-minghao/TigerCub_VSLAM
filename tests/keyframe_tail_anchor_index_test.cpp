@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-#include "extras/vslam_keyframe_localization/tail_anchor_index.h"
+#include "tiger_vslam/tail_anchor_index.h"
 
 namespace {
 using keyframe::CameraPose;

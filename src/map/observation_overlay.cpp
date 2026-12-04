@@ -3,8 +3,8 @@
 #include <utility>
 #include <vector>
 
-#include "extras/vslam_keyframe_localization/observation_store.h"
-#include "extras/vslam_keyframe_localization/observation_store_internal.h"
+#include "tiger_vslam/observation_store.h"
+#include "tiger_vslam/observation_store_internal.h"
 
 namespace keyframe {
 ObservationOverlay::ObservationOverlay(uint64_t session)

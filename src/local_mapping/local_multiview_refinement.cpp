@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/local_multiview_refinement.h"
+#include "tiger_vslam/local_multiview_refinement.h"
 
 #include <Eigen/Cholesky>
 #include <algorithm>
@@ -11,9 +11,9 @@
 #include <utility>
 #include <vector>
 
-#include "extras/vslam_keyframe_localization/bundle_solver_internal.h"
-#include "extras/vslam_keyframe_localization/keyframe_neighborhood.h"
-#include "extras/vslam_keyframe_localization/local_mapping_backend.h"
+#include "tiger_vslam/bundle_solver_internal.h"
+#include "tiger_vslam/keyframe_neighborhood.h"
+#include "tiger_vslam/local_mapping_backend.h"
 
 namespace keyframe {
 namespace {

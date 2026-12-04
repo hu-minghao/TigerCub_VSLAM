@@ -4,7 +4,7 @@
 #include <limits>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/fisheye/camera_model.h"
+#include "tiger_vslam/fisheye/camera_model.h"
 using keyframe::fisheye::KannalaBrandt4;
 void Check(bool b, const char* message = "fisheye model regression") {
   if (!b) throw std::runtime_error(message);

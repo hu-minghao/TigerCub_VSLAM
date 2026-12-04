@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/runtime_resources.h"
+#include "tiger_vslam/runtime_resources.h"
 
 #include <fstream>
 #include <sstream>

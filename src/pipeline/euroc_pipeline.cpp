@@ -7,48 +7,47 @@
 #include <optional>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/async_loop_session.h"
-#include "extras/vslam_keyframe_localization/bundle_worker.h"
-#include "extras/vslam_keyframe_localization/cross_keyframe_landmarks.h"
-#include "extras/vslam_keyframe_localization/euroc_keyframe_mapping.h"
-#include "extras/vslam_keyframe_localization/euroc_long_term_pipeline.h"
-#include "extras/vslam_keyframe_localization/euroc_pipeline_finish.h"
-#include "extras/vslam_keyframe_localization/euroc_pipeline_updates.h"
-#include "extras/vslam_keyframe_localization/feature_parallel.h"
-#include "extras/vslam_keyframe_localization/frame_tracker.h"
-#include "extras/vslam_keyframe_localization/frontend_telemetry.h"
-#include "extras/vslam_keyframe_localization/image_input_log.h"
-#include "extras/vslam_keyframe_localization/imu.h"
-#include "extras/vslam_keyframe_localization/local_ba_controller.h"
-#include "extras/vslam_keyframe_localization/local_mapping_worker.h"
-#include "extras/vslam_keyframe_localization/map_export.h"
-#include "extras/vslam_keyframe_localization/online_odometry.h"
-#include "extras/vslam_keyframe_localization/runtime_cancellation.h"
-#include "extras/vslam_keyframe_localization/runtime_data.h"
-#include "extras/vslam_keyframe_localization/stereo_anchor.h"
-#include "extras/vslam_keyframe_localization/stereo_archive.h"
-#include "extras/vslam_keyframe_localization/stereo_direct.h"
-#include "extras/vslam_keyframe_localization/stereo_factor_factory.h"
-#include "extras/vslam_keyframe_localization/stereo_joint.h"
-#include "extras/vslam_keyframe_localization/stereo_keyframe.h"
-#include "extras/vslam_keyframe_localization/stereo_local_map.h"
-#include "extras/vslam_keyframe_localization/stereo_model_context.h"
-#include "extras/vslam_keyframe_localization/stereo_pipeline_config.h"
-#include "extras/vslam_keyframe_localization/stereo_run_summary.h"
-#include "extras/vslam_keyframe_localization/stereo_support.h"
-#include "extras/vslam_keyframe_localization/stereo_temporal_cycle.h"
-#include "extras/vslam_keyframe_localization/stereo_triangulation.h"
-#include "extras/vslam_keyframe_localization/trajectory_output.h"
+#include "tiger_vslam/async_loop_session.h"
+#include "tiger_vslam/bundle_worker.h"
+#include "tiger_vslam/cross_keyframe_landmarks.h"
+#include "tiger_vslam/euroc_keyframe_mapping.h"
+#include "tiger_vslam/euroc_long_term_pipeline.h"
+#include "tiger_vslam/euroc_pipeline_finish.h"
+#include "tiger_vslam/euroc_pipeline_updates.h"
+#include "tiger_vslam/feature_parallel.h"
+#include "tiger_vslam/frame_tracker.h"
+#include "tiger_vslam/frontend_telemetry.h"
+#include "tiger_vslam/image_input_log.h"
+#include "tiger_vslam/imu.h"
+#include "tiger_vslam/local_ba_controller.h"
+#include "tiger_vslam/local_mapping_worker.h"
+#include "tiger_vslam/map_export.h"
+#include "tiger_vslam/online_odometry.h"
+#include "tiger_vslam/runtime_cancellation.h"
+#include "tiger_vslam/stereo.h"
+#include "tiger_vslam/stereo_anchor.h"
+#include "tiger_vslam/stereo_archive.h"
+#include "tiger_vslam/stereo_direct.h"
+#include "tiger_vslam/stereo_factor_factory.h"
+#include "tiger_vslam/stereo_joint.h"
+#include "tiger_vslam/stereo_keyframe.h"
+#include "tiger_vslam/stereo_local_map.h"
+#include "tiger_vslam/stereo_model_context.h"
+#include "tiger_vslam/stereo_pipeline_config.h"
+#include "tiger_vslam/stereo_run_summary.h"
+#include "tiger_vslam/stereo_support.h"
+#include "tiger_vslam/stereo_temporal_cycle.h"
+#include "tiger_vslam/stereo_triangulation.h"
+#include "tiger_vslam/trajectory_output.h"
 
 namespace keyframe {
-void ProcessEuroc(const std::filesystem::path& dataset,
-                  const std::filesystem::path& output,
-                  const StereoConfig& requested_config,
-                  const PipelineHooks& hooks) {
+static void ProcessStereo(const StereoSequence& reader,
+                          const std::filesystem::path& dataset,
+                          const std::filesystem::path& output,
+                          const StereoConfig& config,
+                          const PipelineHooks& hooks) {
   using Stage = FrontendStage;
-  const StereoConfig config = ValidateStereoPipelineConfig(requested_config);
   const bool raw = config.image_mode == StereoImageMode::kRawModel;
-  EurocReader reader(dataset, config.image_mode);
   auto geometry = std::make_shared<const StereoObservationGeometry>(
       reader.camera(), reader.physicalModel(), reader.model(),
       reader.leftGeometry(), reader.rightGeometry());
@@ -343,7 +342,10 @@ void ProcessEuroc(const std::filesystem::path& dataset,
     };
     FrameTrackingCallbacks callbacks;
     callbacks.prepare = stamp;
-    callbacks.capture_candidates = bool(hooks.frame);
+    const bool publish_map =
+        hooks.frame &&
+        (!hooks.frame_snapshot_requested || hooks.frame_snapshot_requested(id));
+    callbacks.capture_candidates = publish_map || bool(hooks.frame_images);
     callbacks.deadline = MakeFrontendDeadline(
         frame_started, config.tracking_budget.soft_time_ms);
     BundleSubmitMetrics snapshot_feedback;
@@ -516,8 +518,7 @@ void ProcessEuroc(const std::filesystem::path& dataset,
           has(KeyframeReason::kNearSupply));
     }
     std::vector<int> keyframes;
-    const bool need_full =
-        bool(hooks.frame) || id % 100 == 0 || id + 1 == count;
+    const bool need_full = publish_map || id % 100 == 0 || id + 1 == count;
     std::vector<StereoFrame> frames_copy;
     std::vector<Landmark> points_copy;
     double history_wait_ms = 0.0;
@@ -525,7 +526,7 @@ void ProcessEuroc(const std::filesystem::path& dataset,
       const auto history_started = FrameClock::now();
       ReadMapMessage summary_request;
       summary_request.frames = true;
-      summary_request.points = summary_request.keyframes = bool(hooks.frame);
+      summary_request.points = summary_request.keyframes = publish_map;
       summary_request.landmark_display = bool(hooks.landmark_display);
       auto summary = read_map(std::move(summary_request));
       frames_copy = std::move(summary.frames);
@@ -547,11 +548,16 @@ void ProcessEuroc(const std::filesystem::path& dataset,
           std::chrono::duration<double, std::milli>(
               std::chrono::steady_clock::now() - frame_started)
               .count();
-      if (hooks.frame) {
+      if (publish_map || hooks.frame_summary || hooks.frame_images) {
         diagnostics.backend =
             RuntimeBackendDiagnostics{snapshot_wait_ms, commit_wait_ms,
                                       snapshot_value->resources.optimization};
-        hooks.frame(images, frames_copy, points_copy, keyframes, diagnostics);
+        if (hooks.frame_summary)
+          hooks.frame_summary(result.committed, diagnostics);
+        if (hooks.frame_images)
+          hooks.frame_images(images, result.committed, diagnostics);
+        if (publish_map)
+          hooks.frame(images, frames_copy, points_copy, keyframes, diagnostics);
       }
     });
     cycle_stats += tracked.cycle_statistics;
@@ -625,5 +631,25 @@ void ProcessEuroc(const std::filesystem::path& dataset,
                          noise,
                          diagnostics_log.get()});
   });
+}
+
+void ProcessEuroc(const std::filesystem::path& dataset,
+                  const std::filesystem::path& output,
+                  const StereoConfig& requested, const PipelineHooks& hooks) {
+  const auto config = ValidateStereoPipelineConfig(requested);
+  const StereoSequence sequence(dataset, config.image_mode);
+  ProcessStereo(sequence, dataset, output, config, hooks);
+}
+
+void RunStereo(const StereoSequence& sequence,
+               const std::filesystem::path& output,
+               const StereoConfig& requested, const PipelineHooks& hooks) {
+  auto config = requested;
+  config.image_mode = sequence.imageMode();
+  if (config.inertial_adjustment || config.inertial_initialization ||
+      config.inertial_stationary)
+    throw std::invalid_argument("Inertial input requires the EuRoC adapter");
+  ProcessStereo(sequence, {}, output, ValidateStereoPipelineConfig(config),
+                hooks);
 }
 }  // namespace keyframe

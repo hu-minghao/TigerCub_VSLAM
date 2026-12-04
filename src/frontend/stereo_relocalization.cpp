@@ -3,7 +3,7 @@
 #include <numeric>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/euroc.h"
+#include "tiger_vslam/euroc.h"
 
 namespace keyframe {
 Relocalizer::Relocalizer() : orb_(cv::ORB::create(2000)) {}

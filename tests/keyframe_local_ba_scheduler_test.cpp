@@ -5,9 +5,9 @@
 #include <sstream>
 #include <thread>
 
-#include "extras/vslam_keyframe_localization/local_ba_scheduler.h"
-#include "extras/vslam_keyframe_localization/local_mapping_backend.h"
 #include "keyframe_backend_load_fixture.h"
+#include "tiger_vslam/local_ba_scheduler.h"
+#include "tiger_vslam/local_mapping_backend.h"
 
 void LocalBaCancellationTests(const std::filesystem::path& output);
 

@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/frontend_telemetry.h"
+#include "tiger_vslam/frontend_telemetry.h"
 
 #include <algorithm>
 #include <array>
@@ -7,8 +7,8 @@
 #include <locale>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/euroc.h"
-#include "extras/vslam_keyframe_localization/local_ba_neighborhood.h"
+#include "tiger_vslam/euroc.h"
+#include "tiger_vslam/local_ba_neighborhood.h"
 
 namespace keyframe {
 namespace {

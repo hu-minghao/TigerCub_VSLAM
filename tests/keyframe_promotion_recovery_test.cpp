@@ -3,9 +3,9 @@
 #include <limits>
 #include <opencv2/imgproc.hpp>
 
-#include "extras/vslam_keyframe_localization/euroc_keyframe_mapping.h"
 #include "keyframe_landmark_origins_fixture.h"
 #include "keyframe_seed_fixture.h"
+#include "tiger_vslam/euroc_keyframe_mapping.h"
 
 namespace {
 using namespace keyframe;

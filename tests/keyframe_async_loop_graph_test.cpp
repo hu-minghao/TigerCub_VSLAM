@@ -7,7 +7,7 @@
 #include <thread>
 #include <vector>
 
-#include "extras/vslam_keyframe_localization/async_loop_graph.h"
+#include "tiger_vslam/async_loop_graph.h"
 
 namespace {
 using keyframe::AsyncLoopAck;

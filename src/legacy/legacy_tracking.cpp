@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/legacy.h"
+#include "tiger_vslam/legacy.h"
 
 Pose KeyframeVslam::predicted_pose() const {
   std::array<const Pose*, 2> recent{};

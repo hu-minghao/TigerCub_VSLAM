@@ -5,11 +5,11 @@
 #include <stdexcept>
 #include <vector>
 
-#include "extras/vslam_keyframe_localization/stereo_keyframe.h"
-#include "extras/vslam_keyframe_localization/stereo_model_context.h"
-#include "extras/vslam_keyframe_localization/stereo_patch_geometry.h"
-#include "extras/vslam_keyframe_localization/stereo_photometric.h"
-#include "extras/vslam_keyframe_localization/stereo_triangulation.h"
+#include "tiger_vslam/stereo_keyframe.h"
+#include "tiger_vslam/stereo_model_context.h"
+#include "tiger_vslam/stereo_patch_geometry.h"
+#include "tiger_vslam/stereo_photometric.h"
+#include "tiger_vslam/stereo_triangulation.h"
 
 namespace {
 using keyframe::Camera;

@@ -1,9 +1,9 @@
 #include <algorithm>
 #include <iostream>
 
-#include "extras/vslam_keyframe_localization/frame_tracker.h"
 #include "keyframe_frontend_fixture.h"
 #include "keyframe_seed_fixture.h"
+#include "tiger_vslam/frame_tracker.h"
 
 namespace {
 using namespace keyframe;

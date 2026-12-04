@@ -1,12 +1,12 @@
-#include "extras/vslam_keyframe_localization/stereo_loop_geometry_refinement.h"
+#include "tiger_vslam/stereo_loop_geometry_refinement.h"
 
 #include <ceres/ceres.h>
 #include <ceres/rotation.h>
 
 #include <array>
 
-#include "extras/vslam_keyframe_localization/camera_projection_cost.h"
-#include "extras/vslam_keyframe_localization/stereo_model_context.h"
+#include "tiger_vslam/camera_projection_cost.h"
+#include "tiger_vslam/stereo_model_context.h"
 
 namespace keyframe::loop_geometry_internal {
 namespace {

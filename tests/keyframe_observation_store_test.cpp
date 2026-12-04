@@ -9,7 +9,7 @@
 #include <type_traits>
 #include <vector>
 
-#include "extras/vslam_keyframe_localization/observation_store.h"
+#include "tiger_vslam/observation_store.h"
 
 namespace {
 using keyframe::FrozenObservationFrame;

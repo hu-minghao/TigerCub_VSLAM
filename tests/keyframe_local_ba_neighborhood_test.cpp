@@ -4,8 +4,8 @@
 #include <limits>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/keyframe_neighborhood.h"
-#include "extras/vslam_keyframe_localization/local_ba_neighborhood.h"
+#include "tiger_vslam/keyframe_neighborhood.h"
+#include "tiger_vslam/local_ba_neighborhood.h"
 using namespace keyframe;
 void NeighborhoodSolverChecks();
 namespace {

@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/map_coordinates.h"
+#include "tiger_vslam/map_coordinates.h"
 
 #include <cmath>
 #include <stdexcept>

@@ -1,7 +1,7 @@
 #include <algorithm>
 #include <unordered_set>
 
-#include "extras/vslam_keyframe_localization/local_map_snapshot.h"
+#include "tiger_vslam/local_map_snapshot.h"
 namespace keyframe {
 SnapshotRequirements Relocalizer::Requirements(size_t max_entries,
                                                size_t max_observations) const {

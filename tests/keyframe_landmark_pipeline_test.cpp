@@ -5,9 +5,9 @@
 #include <sstream>
 #include <unordered_map>
 
-#include "extras/vslam_keyframe_localization/runtime_data.h"
-#include "extras/vslam_keyframe_localization/stereo_archive.h"
 #include "keyframe_frontend_fixture.h"
+#include "tiger_vslam/runtime_data.h"
+#include "tiger_vslam/stereo_archive.h"
 
 using namespace keyframe;
 using keyframe_test::Check;

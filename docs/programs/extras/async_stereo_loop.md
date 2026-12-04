@@ -3,7 +3,7 @@
 Live stereo mapping requires asynchronous loop detection and pose-graph optimization in both GUI and headless mode.
 
 ```bash
-./build/extras/vslam_keyframe_localization \
+./build/extras/tiger_vslam \
   --euroc-dir /path/to/MH_01_easy/mav0 \
   --output results/mh01_async \
   --loop-vocabulary /path/to/orb_vocab.fbow --profile-frontend \
@@ -12,7 +12,7 @@ Live stereo mapping requires asynchronous loop detection and pose-graph optimiza
 ```
 
 The runner selects the vocabulary from `--loop-vocabulary FILE`, then
-`VSLAM_LOOP_VOCABULARY`, then the workstation default path. Live mapping checks
+`VSLAM_LOOP_VOCABULARY`, then `data/vocabulary/orb_vocab.fbow`. Live mapping checks
 for FBoW 0.0.1 support and a valid vocabulary before it starts. Archive replay
 and localization against an existing long-term map use their own input
 pipelines.

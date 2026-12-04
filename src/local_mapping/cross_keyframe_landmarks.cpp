@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/cross_keyframe_landmarks.h"
+#include "tiger_vslam/cross_keyframe_landmarks.h"
 
 #include <Eigen/Cholesky>
 #include <algorithm>
@@ -7,8 +7,8 @@
 #include <opencv2/video/tracking.hpp>
 #include <unordered_set>
 
-#include "extras/vslam_keyframe_localization/keyframe_neighborhood.h"
-#include "extras/vslam_keyframe_localization/stereo_factor_factory.h"
+#include "tiger_vslam/keyframe_neighborhood.h"
+#include "tiger_vslam/stereo_factor_factory.h"
 
 namespace keyframe {
 namespace {

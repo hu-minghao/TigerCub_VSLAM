@@ -4,7 +4,7 @@
 #include <stdexcept>
 #include <utility>
 
-#include "extras/vslam_keyframe_localization/local_mapping_backend.h"
+#include "tiger_vslam/local_mapping_backend.h"
 
 namespace keyframe {
 namespace {

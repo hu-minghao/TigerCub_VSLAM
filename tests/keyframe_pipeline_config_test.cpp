@@ -7,10 +7,10 @@
 #include <string>
 #include <vector>
 
-#include "extras/vslam_keyframe_localization/map_export.h"
-#include "extras/vslam_keyframe_localization/runtime_controller.h"
-#include "extras/vslam_keyframe_localization/stereo_pipeline_config.h"
-#include "extras/vslam_keyframe_localization/stereo_run_summary.h"
+#include "tiger_vslam/map_export.h"
+#include "tiger_vslam/runtime_controller.h"
+#include "tiger_vslam/stereo_pipeline_config.h"
+#include "tiger_vslam/stereo_run_summary.h"
 using namespace keyframe;
 namespace {
 void Check(bool value, const char* message) {

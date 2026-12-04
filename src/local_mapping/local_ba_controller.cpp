@@ -1,12 +1,12 @@
-#include "extras/vslam_keyframe_localization/local_ba_controller.h"
+#include "tiger_vslam/local_ba_controller.h"
 
 #include <algorithm>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/frontend_telemetry.h"
-#include "extras/vslam_keyframe_localization/local_mapping_backend.h"
-#include "extras/vslam_keyframe_localization/runtime_data.h"
-#include "extras/vslam_keyframe_localization/stereo_joint.h"
+#include "tiger_vslam/frontend_telemetry.h"
+#include "tiger_vslam/local_mapping_backend.h"
+#include "tiger_vslam/runtime_data.h"
+#include "tiger_vslam/stereo_joint.h"
 
 namespace keyframe {
 LocalBaController::LocalBaController(

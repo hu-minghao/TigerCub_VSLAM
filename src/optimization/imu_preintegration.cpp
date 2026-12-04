@@ -2,7 +2,7 @@
 #include <cmath>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/imu.h"
+#include "tiger_vslam/imu.h"
 
 namespace keyframe {
 namespace {

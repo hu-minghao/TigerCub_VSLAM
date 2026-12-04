@@ -4,7 +4,7 @@
 #include <stdexcept>
 #include <utility>
 
-#include "extras/vslam_keyframe_localization/observation_store_internal.h"
+#include "tiger_vslam/observation_store_internal.h"
 
 namespace keyframe {
 void ObservationWriteState::Stage(ObservationOverlay& overlay,

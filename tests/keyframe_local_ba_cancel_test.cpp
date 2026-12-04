@@ -1,10 +1,10 @@
 #include <atomic>
 #include <future>
 
-#include "extras/vslam_keyframe_localization/euroc_pipeline_finish.h"
-#include "extras/vslam_keyframe_localization/local_ba_controller.h"
-#include "extras/vslam_keyframe_localization/runtime_data.h"
 #include "keyframe_backend_load_fixture.h"
+#include "tiger_vslam/euroc_pipeline_finish.h"
+#include "tiger_vslam/local_ba_controller.h"
+#include "tiger_vslam/runtime_data.h"
 
 namespace {
 using namespace keyframe;

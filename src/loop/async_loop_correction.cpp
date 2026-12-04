@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/async_loop_correction.h"
+#include "tiger_vslam/async_loop_correction.h"
 
 #include <Eigen/Geometry>
 #include <algorithm>
@@ -10,10 +10,10 @@
 #include <unordered_map>
 #include <utility>
 
-#include "extras/vslam_keyframe_localization/async_loop_graph.h"
-#include "extras/vslam_keyframe_localization/local_mapping_backend.h"
-#include "extras/vslam_keyframe_localization/loop_fusion_matches.h"
-#include "extras/vslam_keyframe_localization/stereo_graph_correction.h"
+#include "tiger_vslam/async_loop_graph.h"
+#include "tiger_vslam/local_mapping_backend.h"
+#include "tiger_vslam/loop_fusion_matches.h"
+#include "tiger_vslam/stereo_graph_correction.h"
 
 namespace keyframe {
 namespace {

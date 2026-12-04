@@ -1,10 +1,10 @@
-#include "extras/vslam_keyframe_localization/geometry_pending_view.h"
+#include "tiger_vslam/geometry_pending_view.h"
 
 #include <stdexcept>
 #include <thread>
 #include <tuple>
 
-#include "extras/vslam_keyframe_localization/geometry_store_internal.h"
+#include "tiger_vslam/geometry_store_internal.h"
 
 namespace keyframe {
 namespace {

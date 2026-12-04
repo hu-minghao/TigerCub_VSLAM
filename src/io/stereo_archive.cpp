@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/stereo_archive.h"
+#include "tiger_vslam/stereo_archive.h"
 
 #include <cmath>
 #include <fstream>

@@ -3,9 +3,9 @@
 #include <iostream>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/imu_stationary.h"
-#include "extras/vslam_keyframe_localization/inertial_batch.h"
-#include "extras/vslam_keyframe_localization/inertial_residuals.h"
+#include "tiger_vslam/imu_stationary.h"
+#include "tiger_vslam/inertial_batch.h"
+#include "tiger_vslam/inertial_residuals.h"
 
 namespace {
 using keyframe::Camera;

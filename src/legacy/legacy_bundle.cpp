@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/legacy.h"
+#include "tiger_vslam/legacy.h"
 
 struct BAResidual {
   BAResidual(Vec2 observed, Intrinsics intrinsics)

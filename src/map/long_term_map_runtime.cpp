@@ -2,7 +2,7 @@
 #include <iterator>
 #include <utility>
 
-#include "extras/vslam_keyframe_localization/long_term_map.h"
+#include "tiger_vslam/long_term_map.h"
 
 namespace keyframe {
 size_t LoadLongTermRelocalizer(const LongTermMapReader& reader,

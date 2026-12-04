@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/stereo_photometric.h"
+#include "tiger_vslam/stereo_photometric.h"
 
 #include <Eigen/Cholesky>
 #include <algorithm>

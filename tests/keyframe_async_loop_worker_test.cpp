@@ -10,7 +10,7 @@
 #include <thread>
 #include <vector>
 
-#include "extras/vslam_keyframe_localization/async_loop_worker.h"
+#include "tiger_vslam/async_loop_worker.h"
 
 namespace {
 using namespace std::chrono_literals;

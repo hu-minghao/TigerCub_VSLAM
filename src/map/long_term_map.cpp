@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/long_term_map.h"
+#include "tiger_vslam/long_term_map.h"
 
 #include <algorithm>
 #include <fstream>
@@ -9,7 +9,7 @@
 #include <tuple>
 #include <type_traits>
 
-#include "extras/vslam_keyframe_localization/map_export.h"
+#include "tiger_vslam/map_export.h"
 
 namespace keyframe {
 namespace {

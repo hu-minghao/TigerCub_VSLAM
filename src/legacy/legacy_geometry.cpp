@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/legacy.h"
+#include "tiger_vslam/legacy.h"
 
 std::vector<double> yaml_array(const std::string& text,
                                const std::string& key) {

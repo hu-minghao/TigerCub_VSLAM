@@ -7,10 +7,10 @@
 #include <thread>
 #include <vector>
 
-#include "extras/vslam_keyframe_localization/pipeline_diagnostics.h"
-#include "extras/vslam_keyframe_localization/runtime_data.h"
-#include "extras/vslam_keyframe_localization/stereo_archive.h"
 #include "keyframe_frontend_fixture.h"
+#include "tiger_vslam/pipeline_diagnostics.h"
+#include "tiger_vslam/runtime_data.h"
+#include "tiger_vslam/stereo_archive.h"
 
 namespace {
 using namespace keyframe;

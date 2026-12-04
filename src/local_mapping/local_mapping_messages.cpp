@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/local_mapping_messages.h"
+#include "tiger_vslam/local_mapping_messages.h"
 
 #include <stdexcept>
 #include <utility>

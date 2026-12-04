@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/image_input_log.h"
+#include "tiger_vslam/image_input_log.h"
 
 #include <iomanip>
 #include <locale>

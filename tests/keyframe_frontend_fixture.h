@@ -6,7 +6,7 @@
 #include <opencv2/imgproc.hpp>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/euroc.h"
+#include "tiger_vslam/euroc.h"
 namespace keyframe_test {
 using keyframe::Vector3;
 inline void Check(bool value, const char* message) {

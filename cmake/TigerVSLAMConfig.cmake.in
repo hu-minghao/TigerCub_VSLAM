@@ -1,0 +1,19 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+find_dependency(Eigen3 3.3 NO_MODULE)
+find_dependency(OpenCV 4 COMPONENTS core imgproc imgcodecs features2d calib3d video)
+find_dependency(Ceres)
+find_dependency(Threads)
+find_dependency(yaml-cpp)
+if(@fbow_FOUND@)
+  find_dependency(fbow CONFIG)
+  if(NOT fbow_VERSION VERSION_EQUAL "0.0.1" OR NOT TARGET fbow::fbow)
+    set(TigerVSLAM_FOUND FALSE)
+    set(TigerVSLAM_NOT_FOUND_MESSAGE "TigerVSLAM requires FBoW 0.0.1 and fbow::fbow")
+    return()
+  endif()
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/TigerVSLAMTargets.cmake")
+check_required_components(TigerVSLAM)

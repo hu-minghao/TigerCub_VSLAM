@@ -5,8 +5,8 @@
 #include <string>
 #include <vector>
 
-#include "extras/vslam_keyframe_localization/map_coordinates.h"
-#include "extras/vslam_keyframe_localization/stereo_graph_correction.h"
+#include "tiger_vslam/map_coordinates.h"
+#include "tiger_vslam/stereo_graph_correction.h"
 
 namespace {
 using keyframe::CameraPose;

@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/local_ba_neighborhood.h"
+#include "tiger_vslam/local_ba_neighborhood.h"
 
 #include <algorithm>
 #include <chrono>
@@ -6,7 +6,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
-#include "extras/vslam_keyframe_localization/keyframe_neighborhood.h"
+#include "tiger_vslam/keyframe_neighborhood.h"
 
 namespace keyframe {
 namespace {

@@ -1,10 +1,10 @@
-#include "extras/vslam_keyframe_localization/stereo_temporal_cycle.h"
+#include "tiger_vslam/stereo_temporal_cycle.h"
 
 #include <cmath>
 #include <opencv2/video/tracking.hpp>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/exposure_temporal_flow.h"
+#include "tiger_vslam/exposure_temporal_flow.h"
 
 namespace keyframe {
 namespace {

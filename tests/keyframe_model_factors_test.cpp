@@ -1,8 +1,8 @@
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/bundle_solver_internal.h"
-#include "extras/vslam_keyframe_localization/observation_contract.h"
-#include "extras/vslam_keyframe_localization/stereo_factor_factory.h"
+#include "tiger_vslam/bundle_solver_internal.h"
+#include "tiger_vslam/observation_contract.h"
+#include "tiger_vslam/stereo_factor_factory.h"
 using namespace keyframe;
 namespace {
 void Check(bool b, const char* m) {

@@ -3,9 +3,9 @@
 #include <map>
 #include <utility>
 
-#include "extras/vslam_keyframe_localization/aliases.h"
-#include "extras/vslam_keyframe_localization/cross_keyframe_landmarks.h"
-#include "extras/vslam_keyframe_localization/local_mapping_backend.h"
+#include "tiger_vslam/aliases.h"
+#include "tiger_vslam/cross_keyframe_landmarks.h"
+#include "tiger_vslam/local_mapping_backend.h"
 
 namespace keyframe {
 namespace {

@@ -2,8 +2,8 @@
 #include <cmath>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/fisheye/camera_model.h"
-#include "extras/vslam_keyframe_localization/stereo_camera_rig.h"
+#include "tiger_vslam/fisheye/camera_model.h"
+#include "tiger_vslam/stereo_camera_rig.h"
 using keyframe::StereoCameraRig;
 using keyframe::fisheye::KannalaBrandt4;
 void Check(bool b) {

@@ -1,11 +1,11 @@
-#include "extras/vslam_keyframe_localization/camera_model.h"
+#include "tiger_vslam/camera_model.h"
 
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/fisheye/camera_model.h"
-#include "extras/vslam_keyframe_localization/pinhole_camera.h"
+#include "tiger_vslam/fisheye/camera_model.h"
+#include "tiger_vslam/pinhole_camera.h"
 namespace keyframe {
 std::shared_ptr<const CameraModel> MakeCameraModel(const CameraCalibration& c) {
   if (c.width <= 0 || c.height <= 0 || c.intrinsics.size() != 4 ||

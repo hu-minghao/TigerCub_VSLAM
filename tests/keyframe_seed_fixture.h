@@ -3,7 +3,7 @@
 
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/local_mapping_backend.h"
+#include "tiger_vslam/local_mapping_backend.h"
 
 namespace keyframe_test {
 inline std::shared_ptr<const keyframe::StereoFactorFactory> SeedFactory(

@@ -1,8 +1,8 @@
 #include <algorithm>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/geometry_store_internal.h"
-#include "extras/vslam_keyframe_localization/prepared_map_write_internal.h"
+#include "tiger_vslam/geometry_store_internal.h"
+#include "tiger_vslam/prepared_map_write_internal.h"
 
 namespace keyframe {
 namespace {

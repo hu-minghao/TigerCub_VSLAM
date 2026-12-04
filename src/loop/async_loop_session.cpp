@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/async_loop_session.h"
+#include "tiger_vslam/async_loop_session.h"
 
 #include <algorithm>
 #include <chrono>
@@ -7,9 +7,9 @@
 #include <stdexcept>
 #include <utility>
 
-#include "extras/vslam_keyframe_localization/local_mapping_backend.h"
-#include "extras/vslam_keyframe_localization/loop_bow.h"
-#include "extras/vslam_keyframe_localization/trajectory_output.h"
+#include "tiger_vslam/local_mapping_backend.h"
+#include "tiger_vslam/loop_bow.h"
+#include "tiger_vslam/trajectory_output.h"
 
 namespace keyframe {
 namespace {
@@ -69,7 +69,7 @@ std::vector<CameraPose> CaptureLoopPoses(const AsyncLoopProposal& request,
 
 AsyncLoopSession::AsyncLoopSession(const Camera& camera,
                                    const StereoConfig& config,
-                                   const std::filesystem::path& dataset,
+                                   const StereoSequence& sequence,
                                    const std::filesystem::path& output,
                                    bool profile_frontend, Matrix3 rectification)
     : output_(output),
@@ -79,7 +79,7 @@ AsyncLoopSession::AsyncLoopSession(const Camera& camera,
           config.async_correction_targeted_observers),
       defer_fusion_(config.realtime_priority.value_or(true)),
       backend_(std::make_unique<AsyncLoopBackend>(
-          camera, config, dataset, output,
+          camera, config, sequence, output,
           [this](const LoopEvent& event) {
             if (!worker_)
               throw std::logic_error("Async loop worker is not ready");

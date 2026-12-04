@@ -1,11 +1,11 @@
-#include "extras/vslam_keyframe_localization/observation_store.h"
+#include "tiger_vslam/observation_store.h"
 
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <utility>
 
-#include "extras/vslam_keyframe_localization/observation_store_internal.h"
+#include "tiger_vslam/observation_store_internal.h"
 
 namespace keyframe {
 namespace {

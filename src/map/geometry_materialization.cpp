@@ -1,6 +1,6 @@
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/geometry_pending_view.h"
+#include "tiger_vslam/geometry_pending_view.h"
 
 namespace keyframe {
 namespace {

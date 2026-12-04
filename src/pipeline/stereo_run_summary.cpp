@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/stereo_run_summary.h"
+#include "tiger_vslam/stereo_run_summary.h"
 
 #include <cmath>
 #include <fstream>
@@ -6,9 +6,9 @@
 #include <locale>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/local_ba_neighborhood.h"
-#include "extras/vslam_keyframe_localization/loop_bow.h"
-#include "extras/vslam_keyframe_localization/stereo_pipeline_config.h"
+#include "tiger_vslam/local_ba_neighborhood.h"
+#include "tiger_vslam/loop_bow.h"
+#include "tiger_vslam/stereo_pipeline_config.h"
 
 namespace keyframe {
 namespace {

@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/stereo_direct.h"
+#include "tiger_vslam/stereo_direct.h"
 
 #include <ceres/ceres.h>
 
@@ -7,7 +7,7 @@
 #include <map>
 #include <memory>
 
-#include "extras/vslam_keyframe_localization/stereo_direct_residuals.h"
+#include "tiger_vslam/stereo_direct_residuals.h"
 namespace keyframe {
 namespace {
 struct Variable {

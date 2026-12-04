@@ -1,13 +1,13 @@
-#include "extras/vslam_keyframe_localization/runtime_controller.h"
+#include "tiger_vslam/runtime_controller.h"
 
 #include <fstream>
 #include <iomanip>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/map_export.h"
-#include "extras/vslam_keyframe_localization/runtime_cancellation.h"
-#include "extras/vslam_keyframe_localization/runtime_metrics.h"
-#include "extras/vslam_keyframe_localization/stereo_pipeline_config.h"
+#include "tiger_vslam/map_export.h"
+#include "tiger_vslam/runtime_cancellation.h"
+#include "tiger_vslam/runtime_metrics.h"
+#include "tiger_vslam/stereo_pipeline_config.h"
 
 namespace keyframe {
 namespace {
@@ -39,12 +39,15 @@ void WriteMetrics(const std::filesystem::path& output,
   stream << "}\n";
 }
 }  // namespace
-RuntimeController::RuntimeController(std::filesystem::path dataset,
-                                     std::filesystem::path output,
-                                     StereoConfig config)
+RuntimeController::RuntimeController(
+    std::filesystem::path dataset, std::filesystem::path output,
+    StereoConfig config, std::shared_ptr<const StereoSequence> sequence,
+    LogLevel log_level)
     : dataset_(std::move(dataset)),
       output_(std::move(output)),
       config_(ValidateStereoPipelineConfig(config)),
+      sequence_(std::move(sequence)),
+      log_level_(log_level),
       worker_(&RuntimeController::Worker, this) {}
 RuntimeController::~RuntimeController() {
   {
@@ -271,7 +274,8 @@ void RuntimeController::Worker() {
         WriteMetrics(output_, *snapshot);
         Publish(snapshot);
       };
-      ProcessEuroc(dataset_, output_, config_, hooks);
+      RunLoggedStereo(sequence_.get(), dataset_, output_, config_, log_level_,
+                      std::move(hooks));
       std::lock_guard<std::mutex> lock(mutex_);
       if (!restart_) {
         state_.finished = true;

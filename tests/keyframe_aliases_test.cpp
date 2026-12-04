@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-#include "extras/vslam_keyframe_localization/aliases.h"
+#include "tiger_vslam/aliases.h"
 
 namespace {
 using keyframe::AliasBuilder;

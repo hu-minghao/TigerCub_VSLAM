@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/final_loop_optimization.h"
+#include "tiger_vslam/final_loop_optimization.h"
 
 #include <algorithm>
 #include <chrono>
@@ -8,12 +8,12 @@
 #include <set>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/async_loop_graph.h"
-#include "extras/vslam_keyframe_localization/bundle_solver_internal.h"
-#include "extras/vslam_keyframe_localization/final_loop_solver_internal.h"
-#include "extras/vslam_keyframe_localization/loop_fusion_matches.h"
-#include "extras/vslam_keyframe_localization/stereo_factor_factory.h"
-#include "extras/vslam_keyframe_localization/stereo_graph_correction.h"
+#include "tiger_vslam/async_loop_graph.h"
+#include "tiger_vslam/bundle_solver_internal.h"
+#include "tiger_vslam/final_loop_solver_internal.h"
+#include "tiger_vslam/loop_fusion_matches.h"
+#include "tiger_vslam/stereo_factor_factory.h"
+#include "tiger_vslam/stereo_graph_correction.h"
 
 namespace keyframe {
 namespace {

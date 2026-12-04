@@ -3,7 +3,7 @@
 #include <limits>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/camera_model.h"
+#include "tiger_vslam/camera_model.h"
 using keyframe::CameraCalibration;
 using keyframe::CameraProjection;
 using keyframe::MakeCameraModel;

@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/stereo_joint.h"
+#include "tiger_vslam/stereo_joint.h"
 
 #include <ceres/ceres.h>
 #include <ceres/rotation.h>
@@ -10,7 +10,7 @@
 #include <memory>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/stereo_factor_factory.h"
+#include "tiger_vslam/stereo_factor_factory.h"
 
 namespace keyframe {
 namespace {

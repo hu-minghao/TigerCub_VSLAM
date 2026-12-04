@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/loop_place_index.h"
+#include "tiger_vslam/loop_place_index.h"
 
 #include <algorithm>
 #include <cmath>

@@ -1,10 +1,10 @@
-#include "extras/vslam_keyframe_localization/pipeline_diagnostics.h"
+#include "tiger_vslam/pipeline_diagnostics.h"
 
 #include <iomanip>
 #include <locale>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/trajectory_output.h"
+#include "tiger_vslam/trajectory_output.h"
 namespace keyframe {
 namespace {
 double Milliseconds(PipelineDiagnostics::Clock::time_point a,

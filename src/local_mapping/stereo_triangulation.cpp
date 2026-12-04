@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/stereo_triangulation.h"
+#include "tiger_vslam/stereo_triangulation.h"
 
 #include <Eigen/Cholesky>
 #include <Eigen/Eigenvalues>

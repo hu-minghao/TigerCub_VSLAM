@@ -2,9 +2,9 @@
 #include <opencv2/imgproc.hpp>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/raw_stereo_frontend.h"
-#include "extras/vslam_keyframe_localization/stereo_model_context.h"
 #include "keyframe_seed_fixture.h"
+#include "tiger_vslam/raw_stereo_frontend.h"
+#include "tiger_vslam/stereo_model_context.h"
 
 namespace {
 using namespace keyframe;

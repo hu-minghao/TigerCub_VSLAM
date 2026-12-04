@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/trajectory_output.h"
+#include "tiger_vslam/trajectory_output.h"
 
 #include <fstream>
 #include <iomanip>

@@ -1,6 +1,6 @@
 # MH_01_easy 算法改进与完整轨迹验收
 
-验收入口为 `vslam_keyframe_localization --euroc-dir MAV0_DIR`，使用 cam0/cam1 双目图像和标定。
+当前验收入口为 `tiger_vslam --euroc-dir MAV0_DIR`，使用 cam0/cam1 双目图像和标定。
 双目标定基线约 0.110078 m。运行时不读取真值，也未使用 IMU。
 原有仿真和 ROS 单目入口保留；下面的厘米指标来自新增的双目离线入口。
 
@@ -192,7 +192,7 @@ evo 独立复核使用 `-d 20 -u f --all_pairs`（本序列 20 Hz，20 帧对应
 对照结果位于 `results/extras/keyframe_mh01_no_ba/`；对照 TUM 按相同 CSV 位姿重新生成过，
 只修复文本格式，未改变估计位姿。
 
-命令和评估定义见 [关键帧程序说明](vslam_keyframe_localization.md)。
+命令和评估定义见 [关键帧程序说明](tiger_vslam.md)。
 完整序列 CTest 通过 `VSLAM_EUROC_MAV0_DIR` 选择本地数据路径，默认构建不依赖外部数据。
 
 ## 算法参考

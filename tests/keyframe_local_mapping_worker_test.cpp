@@ -7,17 +7,17 @@
 #include <thread>
 #include <variant>
 
-#include "extras/vslam_keyframe_localization/bundle_worker.h"
-#include "extras/vslam_keyframe_localization/euroc_keyframe_mapping.h"
-#include "extras/vslam_keyframe_localization/frontend_telemetry.h"
-#include "extras/vslam_keyframe_localization/local_ba_controller.h"
-#include "extras/vslam_keyframe_localization/local_ba_scheduler.h"
-#include "extras/vslam_keyframe_localization/local_map_snapshot.h"
-#include "extras/vslam_keyframe_localization/local_mapping_worker.h"
-#include "extras/vslam_keyframe_localization/runtime_cancellation.h"
-#include "extras/vslam_keyframe_localization/stereo_joint.h"
 #include "keyframe_backend_load_fixture.h"
 #include "keyframe_landmark_origins_fixture.h"
+#include "tiger_vslam/bundle_worker.h"
+#include "tiger_vslam/euroc_keyframe_mapping.h"
+#include "tiger_vslam/frontend_telemetry.h"
+#include "tiger_vslam/local_ba_controller.h"
+#include "tiger_vslam/local_ba_scheduler.h"
+#include "tiger_vslam/local_map_snapshot.h"
+#include "tiger_vslam/local_mapping_worker.h"
+#include "tiger_vslam/runtime_cancellation.h"
+#include "tiger_vslam/stereo_joint.h"
 
 namespace {
 using namespace keyframe;

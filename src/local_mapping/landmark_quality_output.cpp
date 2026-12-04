@@ -5,8 +5,8 @@
 #include <locale>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/landmark_quality_report.h"
-#include "extras/vslam_keyframe_localization/stereo_factor_factory.h"
+#include "tiger_vslam/landmark_quality_report.h"
+#include "tiger_vslam/stereo_factor_factory.h"
 
 namespace keyframe {
 namespace {

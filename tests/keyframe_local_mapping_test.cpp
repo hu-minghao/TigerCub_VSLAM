@@ -5,10 +5,10 @@
 #include <stdexcept>
 #include <thread>
 
-#include "extras/vslam_keyframe_localization/euroc_pipeline_updates.h"
-#include "extras/vslam_keyframe_localization/keyframe_event_stream.h"
-#include "extras/vslam_keyframe_localization/local_mapping_backend.h"
-#include "extras/vslam_keyframe_localization/stereo_triangulation.h"
+#include "tiger_vslam/euroc_pipeline_updates.h"
+#include "tiger_vslam/keyframe_event_stream.h"
+#include "tiger_vslam/local_mapping_backend.h"
+#include "tiger_vslam/stereo_triangulation.h"
 
 namespace {
 using namespace keyframe;

@@ -1,7 +1,7 @@
 #include <stdexcept>
 #include <vector>
 
-#include "extras/vslam_keyframe_localization/final_loop_detection.h"
+#include "tiger_vslam/final_loop_detection.h"
 
 namespace {
 using namespace keyframe;

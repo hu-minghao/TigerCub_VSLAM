@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/map_export.h"
+#include "tiger_vslam/map_export.h"
 
 #include <algorithm>
 #include <chrono>
@@ -9,9 +9,9 @@
 #include <type_traits>
 #include <unordered_set>
 
-#include "extras/vslam_keyframe_localization/aliases.h"
-#include "extras/vslam_keyframe_localization/loop_bow.h"
-#include "extras/vslam_keyframe_localization/observation_contract.h"
+#include "tiger_vslam/aliases.h"
+#include "tiger_vslam/loop_bow.h"
+#include "tiger_vslam/observation_contract.h"
 
 namespace keyframe {
 namespace {

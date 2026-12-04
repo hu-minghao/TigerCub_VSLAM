@@ -1,0 +1,78 @@
+#ifndef TIGER_VSLAM_STEREO_H_
+#define TIGER_VSLAM_STEREO_H_
+
+#include "tiger_vslam/euroc.h"
+#include "tiger_vslam/landmark_manager.h"
+#include "tiger_vslam/loop_event.h"
+#include "tiger_vslam/mapping_correction.h"
+#include "tiger_vslam/online_odometry.h"
+#include "tiger_vslam/tracking_result.h"
+
+namespace keyframe {
+struct MapBundle;
+struct KeyframeEvent;
+enum class FinalLoopStatus {
+  kPending,
+  kUnavailable,
+  kNoNewLoop,
+  kRejected,
+  kCommitted
+};
+struct RuntimeBackendDiagnostics {
+  double snapshot_wait_ms = 0, commit_wait_ms = 0;
+  std::optional<BackendLoadFeedback> local_ba;
+};
+struct FrameDiagnostics {
+  PoseDiagnostics pose;
+  std::vector<Observation> candidates, accepted;
+  int new_points = 0;
+  double milliseconds = 0;
+  MappingCorrection correction;
+  std::optional<OnlinePoseSample> online_pose = std::nullopt;
+  TrackingState tracking_state = TrackingState::kLost;
+  TrackingQuality tracking_quality;
+  bool relocalized = false;
+  std::string tracking_reason;
+  std::optional<RuntimeBackendDiagnostics> backend;
+};
+// Callbacks run synchronously at the relevant pipeline boundary, including the
+// mapping worker for some events. References are valid only during the call.
+struct PipelineHooks {
+  std::function<void(const StereoSequence&, int)> started;
+  std::function<void()> before_frame, cancel_checkpoint,
+      optimization_checkpoint;
+  std::function<void(const std::function<void()>&)> before_frame_capture;
+  std::function<void(const StereoFrame&, const FrameDiagnostics&)>
+      frame_summary;
+  // Current images and feature diagnostics without a full-map snapshot.
+  std::function<void(const StereoImages&, const StereoFrame&,
+                     const FrameDiagnostics&)>
+      frame_images;
+  // If provided, limits expensive full-map snapshots to selected frames.
+  std::function<bool(int)> frame_snapshot_requested;
+  std::function<void(const StereoImages&, const std::vector<StereoFrame>&,
+                     const std::vector<Landmark>&, const std::vector<int>&,
+                     const FrameDiagnostics&)>
+      frame;
+  std::function<void(const std::string&, int, int)> stage;
+  std::function<void(const LoopEvent&)> loop;
+  std::function<void(const std::vector<StereoFrame>&,
+                     const std::vector<Landmark>&, const std::vector<int>&)>
+      finished;
+  std::function<void(std::shared_ptr<const MapBundle>)> map_ready;
+  // Synchronous early tracking result. Copy for use after the callback returns.
+  std::function<void(const TrackingResult&)> tracking;
+  std::function<void(const KeyframeEvent&)> keyframe;
+  std::function<void(std::vector<LandmarkDisplaySample>)> landmark_display;
+  std::function<void(FinalLoopStatus, const std::vector<StereoFrame>&,
+                     const std::vector<StereoFrame>&)>
+      final_loop_comparison;
+};
+void RunStereo(const StereoSequence& sequence,
+               const std::filesystem::path& output, const StereoConfig& config,
+               const PipelineHooks& hooks = {});
+void ProcessEuroc(const std::filesystem::path& dataset,
+                  const std::filesystem::path& output,
+                  const StereoConfig& config, const PipelineHooks& hooks = {});
+}  // namespace keyframe
+#endif

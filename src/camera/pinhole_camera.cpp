@@ -1,11 +1,11 @@
-#include "extras/vslam_keyframe_localization/pinhole_camera.h"
+#include "tiger_vslam/pinhole_camera.h"
 
 #include <Eigen/LU>
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/polynomial_roots.h"
+#include "tiger_vslam/polynomial_roots.h"
 namespace keyframe {
 PinholeCamera::PinholeCamera(const CameraCalibration& c) : calibration_(c) {
   if (c.width <= 0 || c.height <= 0 || c.intrinsics.size() != 4 ||

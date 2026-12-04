@@ -3,14 +3,14 @@
   <arg name="play_bag" default="true"/>
   <arg name="gui" default="true"/>
   <arg name="frame_stride" default="2"/>
-  <arg name="output" default="/tmp/keyframe_vslam_euroc_mh01"/>
+  <arg name="output" default="/tmp/tiger_vslam_euroc_mh01"/>
   <arg name="camera_calibration"/>
   <arg name="local_ba_window" default="5"/>
 
   <param name="use_sim_time" value="true"/>
 
-  <node pkg="vslam_keyframe_localization" type="vslam_keyframe_localization"
-        name="vslam_keyframe_localization" output="screen"
+  <node pkg="tiger_vslam" type="tiger_vslam"
+        name="tiger_vslam" output="screen"
         args="--ros --euroc-mh01 --camera-calibration $(arg camera_calibration) --output $(arg output)">
     <param name="gui" value="$(arg gui)"/>
     <param name="frame_stride" value="$(arg frame_stride)"/>

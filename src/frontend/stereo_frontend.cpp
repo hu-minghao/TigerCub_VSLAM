@@ -3,10 +3,10 @@
 #include <opencv2/imgproc.hpp>
 #include <opencv2/video/tracking.hpp>
 
-#include "extras/vslam_keyframe_localization/euroc.h"
-#include "extras/vslam_keyframe_localization/feature_parallel.h"
-#include "extras/vslam_keyframe_localization/raw_stereo_frontend.h"
-#include "extras/vslam_keyframe_localization/stereo_photometric.h"
+#include "tiger_vslam/euroc.h"
+#include "tiger_vslam/feature_parallel.h"
+#include "tiger_vslam/raw_stereo_frontend.h"
+#include "tiger_vslam/stereo_photometric.h"
 
 namespace keyframe {
 namespace {

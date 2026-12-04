@@ -10,8 +10,8 @@
 #include <stdexcept>
 #include <unordered_map>
 
-#include "extras/vslam_keyframe_localization/inertial_batch.h"
-#include "extras/vslam_keyframe_localization/inertial_residuals.h"
+#include "tiger_vslam/inertial_batch.h"
+#include "tiger_vslam/inertial_residuals.h"
 
 namespace keyframe {
 namespace {

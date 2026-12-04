@@ -2,8 +2,8 @@
 #include <opencv2/imgproc.hpp>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/cross_keyframe_landmarks.h"
-#include "extras/vslam_keyframe_localization/stereo_factor_factory.h"
+#include "tiger_vslam/cross_keyframe_landmarks.h"
+#include "tiger_vslam/stereo_factor_factory.h"
 
 namespace {
 using namespace keyframe;

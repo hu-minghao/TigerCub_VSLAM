@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/keyframe_lifecycle.h"
+#include "tiger_vslam/keyframe_lifecycle.h"
 
 #include <algorithm>
 #include <cmath>
@@ -7,7 +7,7 @@
 #include <unordered_set>
 #include <vector>
 
-#include "extras/vslam_keyframe_localization/local_mapping_backend.h"
+#include "tiger_vslam/local_mapping_backend.h"
 
 namespace keyframe {
 namespace {

@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/legacy.h"
+#include "tiger_vslam/legacy.h"
 
 cv::Mat synthetic_descriptor(int id) {
   cv::Mat descriptor(1, 32, CV_8U);

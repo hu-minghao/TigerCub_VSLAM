@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/camera_projection_cost.h"
+#include "tiger_vslam/camera_projection_cost.h"
 
 #include <ceres/autodiff_cost_function.h>
 #include <ceres/rotation.h>
@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <utility>
 
-#include "extras/vslam_keyframe_localization/stereo_model_context.h"
+#include "tiger_vslam/stereo_model_context.h"
 
 namespace keyframe {
 namespace {

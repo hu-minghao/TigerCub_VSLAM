@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-#include "extras/vslam_keyframe_localization/frontend_telemetry.h"
+#include "tiger_vslam/frontend_telemetry.h"
 
 namespace keyframe {
 namespace {

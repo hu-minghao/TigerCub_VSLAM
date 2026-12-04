@@ -1,0 +1,44 @@
+#ifndef TIGER_VSLAM_STEREO_LOCAL_MAP_H_
+#define TIGER_VSLAM_STEREO_LOCAL_MAP_H_
+#include <map>
+
+#include "tiger_vslam/local_map_snapshot.h"
+#include "tiger_vslam/stereo_loop.h"
+#include "tiger_vslam/tracking_result.h"
+namespace keyframe {
+// Reobserve selected recent landmarks lost by temporal tracking. The bound
+// snapshot path uses model projections, warped patches and the frontend stereo
+// matcher; the dense overload retains legacy archive replay behavior.
+class RecentMapTracker {
+ public:
+  explicit RecentMapTracker(Camera camera)
+      : camera_(camera), matcher_(camera) {}
+  RecentMapTracker(Camera camera,
+                   std::shared_ptr<const StereoModelContext> context,
+                   std::shared_ptr<const StereoFactorFactory> factory,
+                   TrackingBudget budget);
+  SnapshotRequirements Requirements(size_t max_hosts) const;
+  int Refine(const StereoImages& images, StereoFrame& current,
+             const LocalMapSnapshot& snapshot, StereoFrontend& frontend,
+             const StereoOptimizer& optimizer,
+             const std::function<void(StereoFrame&)>& prepare,
+             TrackingWorkStatistics* statistics = nullptr) const;
+  int Refine(const StereoImages& images, StereoFrame& current,
+             const std::vector<StereoFrame>& history,
+             const std::vector<Landmark>& points) const;
+  void Remember(const cv::Mat& image, const StereoFrame& frame);
+
+ private:
+  Camera camera_;
+  HistoricalLoopMatcher matcher_;
+  std::shared_ptr<const StereoModelContext> context_;
+  std::shared_ptr<const StereoFactorFactory> factory_;
+  TrackingBudget budget_;
+  struct CachedImage {
+    int64_t timestamp;
+    cv::Mat image;
+  };
+  std::map<int, CachedImage> images_;
+};
+}  // namespace keyframe
+#endif

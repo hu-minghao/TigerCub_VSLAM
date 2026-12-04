@@ -8,11 +8,11 @@
 #include <stdexcept>
 #include <unordered_map>
 
-#include "extras/vslam_keyframe_localization/map_export.h"
-#include "extras/vslam_keyframe_localization/observation_contract.h"
-#include "extras/vslam_keyframe_localization/runtime_data.h"
-#include "extras/vslam_keyframe_localization/stereo_factor_factory.h"
 #include "keyframe_frontend_fixture.h"
+#include "tiger_vslam/map_export.h"
+#include "tiger_vslam/observation_contract.h"
+#include "tiger_vslam/runtime_data.h"
+#include "tiger_vslam/stereo_factor_factory.h"
 using namespace keyframe;
 namespace {
 void Check(bool value, const char* message) {

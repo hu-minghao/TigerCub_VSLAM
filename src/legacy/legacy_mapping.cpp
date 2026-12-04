@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/legacy.h"
+#include "tiger_vslam/legacy.h"
 
 bool KeyframeVslam::valid_triangulation(const Pose& first, const Pose& second,
                                         const cv::Point2f& a,

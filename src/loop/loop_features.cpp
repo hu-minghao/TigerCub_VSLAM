@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/loop_features.h"
+#include "tiger_vslam/loop_features.h"
 
 #include <algorithm>
 #include <cmath>
@@ -9,7 +9,7 @@
 #include <unordered_set>
 #include <vector>
 
-#include "extras/vslam_keyframe_localization/stereo_model_context.h"
+#include "tiger_vslam/stereo_model_context.h"
 
 namespace keyframe {
 namespace {

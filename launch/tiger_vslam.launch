@@ -1,0 +1,30 @@
+<launch>
+  <arg name="image_topic" default="/camera/image_raw"/>
+  <arg name="camera_info_topic" default="/camera/camera_info"/>
+  <arg name="output" default="/tmp/tiger_vslam_ros"/>
+  <arg name="local_ba_window" default="3"/>
+  <arg name="local_ba_iterations" default="15"/>
+  <arg name="keyframe_translation" default="1.4"/>
+  <arg name="keyframe_rotation_deg" default="12.0"/>
+  <arg name="keyframe_parallax_deg" default="1.5"/>
+  <arg name="keyframe_tracking_ratio" default="0.65"/>
+  <arg name="max_keyframe_gap" default="3"/>
+  <arg name="frame_stride" default="1"/>
+  <arg name="gui" default="true"/>
+
+  <node pkg="tiger_vslam" type="tiger_vslam"
+        name="tiger_vslam" output="screen"
+        args="--ros --output $(arg output)">
+    <param name="image_topic" value="$(arg image_topic)"/>
+    <param name="camera_info_topic" value="$(arg camera_info_topic)"/>
+    <param name="local_ba_window" value="$(arg local_ba_window)"/>
+    <param name="local_ba_iterations" value="$(arg local_ba_iterations)"/>
+    <param name="keyframe_translation" value="$(arg keyframe_translation)"/>
+    <param name="keyframe_rotation_deg" value="$(arg keyframe_rotation_deg)"/>
+    <param name="keyframe_parallax_deg" value="$(arg keyframe_parallax_deg)"/>
+    <param name="keyframe_tracking_ratio" value="$(arg keyframe_tracking_ratio)"/>
+    <param name="max_keyframe_gap" value="$(arg max_keyframe_gap)"/>
+    <param name="frame_stride" value="$(arg frame_stride)"/>
+    <param name="gui" value="$(arg gui)"/>
+  </node>
+</launch>

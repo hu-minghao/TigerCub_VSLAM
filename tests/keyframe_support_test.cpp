@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-#include "extras/vslam_keyframe_localization/stereo_support.h"
+#include "tiger_vslam/stereo_support.h"
 
 namespace {
 using keyframe::Camera;

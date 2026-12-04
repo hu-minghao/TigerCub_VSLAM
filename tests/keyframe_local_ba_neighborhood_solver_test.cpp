@@ -2,8 +2,8 @@
 #include <iostream>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/local_ba_neighborhood.h"
-#include "extras/vslam_keyframe_localization/stereo_factor_factory.h"
+#include "tiger_vslam/local_ba_neighborhood.h"
+#include "tiger_vslam/stereo_factor_factory.h"
 using namespace keyframe;
 namespace {
 void Check(bool value, const char* message) {

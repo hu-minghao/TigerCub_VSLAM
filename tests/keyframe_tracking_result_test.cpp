@@ -4,8 +4,8 @@
 #include <limits>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/bundle_solver_internal.h"
-#include "extras/vslam_keyframe_localization/tracking_result.h"
+#include "tiger_vslam/bundle_solver_internal.h"
+#include "tiger_vslam/tracking_result.h"
 
 using namespace keyframe;
 namespace {

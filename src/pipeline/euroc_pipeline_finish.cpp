@@ -1,23 +1,23 @@
-#include "extras/vslam_keyframe_localization/euroc_pipeline_finish.h"
+#include "tiger_vslam/euroc_pipeline_finish.h"
 
 #include <chrono>
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/aliases.h"
-#include "extras/vslam_keyframe_localization/euroc_pipeline_updates.h"
-#include "extras/vslam_keyframe_localization/final_loop_refinement.h"
-#include "extras/vslam_keyframe_localization/imu.h"
-#include "extras/vslam_keyframe_localization/landmark_quality_report.h"
-#include "extras/vslam_keyframe_localization/local_ba_controller.h"
-#include "extras/vslam_keyframe_localization/long_term_map.h"
-#include "extras/vslam_keyframe_localization/map_export.h"
-#include "extras/vslam_keyframe_localization/runtime_data.h"
-#include "extras/vslam_keyframe_localization/stereo_archive.h"
-#include "extras/vslam_keyframe_localization/stereo_direct.h"
-#include "extras/vslam_keyframe_localization/stereo_factor_factory.h"
-#include "extras/vslam_keyframe_localization/trajectory_output.h"
+#include "tiger_vslam/aliases.h"
+#include "tiger_vslam/euroc_pipeline_updates.h"
+#include "tiger_vslam/final_loop_refinement.h"
+#include "tiger_vslam/imu.h"
+#include "tiger_vslam/landmark_quality_report.h"
+#include "tiger_vslam/local_ba_controller.h"
+#include "tiger_vslam/long_term_map.h"
+#include "tiger_vslam/map_export.h"
+#include "tiger_vslam/stereo.h"
+#include "tiger_vslam/stereo_archive.h"
+#include "tiger_vslam/stereo_direct.h"
+#include "tiger_vslam/stereo_factor_factory.h"
+#include "tiger_vslam/trajectory_output.h"
 
 namespace keyframe {
 namespace {

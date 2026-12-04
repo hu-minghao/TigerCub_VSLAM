@@ -5,8 +5,8 @@
 #include <opencv2/imgproc.hpp>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/stereo_direct.h"
-#include "extras/vslam_keyframe_localization/stereo_direct_residuals.h"
+#include "tiger_vslam/stereo_direct.h"
+#include "tiger_vslam/stereo_direct_residuals.h"
 namespace {
 void Check(bool condition, const char* message) {
   if (!condition) throw std::runtime_error(message);

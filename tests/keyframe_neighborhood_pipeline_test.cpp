@@ -3,9 +3,9 @@
 #include <map>
 #include <sstream>
 
-#include "extras/vslam_keyframe_localization/frontend_telemetry.h"
-#include "extras/vslam_keyframe_localization/stereo_run_summary.h"
 #include "keyframe_frontend_fixture.h"
+#include "tiger_vslam/frontend_telemetry.h"
+#include "tiger_vslam/stereo_run_summary.h"
 
 namespace {
 using namespace keyframe;

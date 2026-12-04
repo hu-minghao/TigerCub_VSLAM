@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/landmark_manager.h"
+#include "tiger_vslam/landmark_manager.h"
 
 #include <algorithm>
 #include <cassert>
@@ -6,7 +6,7 @@
 #include <type_traits>
 #include <utility>
 
-#include "extras/vslam_keyframe_localization/observation_contract.h"
+#include "tiger_vslam/observation_contract.h"
 
 namespace keyframe {
 LandmarkState ClassifyLandmarkSupport(size_t keyframes, int birth_frame,

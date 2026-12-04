@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/local_bundle_budget.h"
+#include "tiger_vslam/local_bundle_budget.h"
 
 #include <algorithm>
 #include <chrono>
@@ -6,8 +6,8 @@
 #include <unordered_map>
 #include <unordered_set>
 
-#include "extras/vslam_keyframe_localization/local_ba_neighborhood.h"
-#include "extras/vslam_keyframe_localization/stereo_joint.h"
+#include "tiger_vslam/local_ba_neighborhood.h"
+#include "tiger_vslam/stereo_joint.h"
 namespace keyframe {
 LocalBundleSelection SelectLocalBundle(const std::vector<StereoFrame>& frames,
                                        const std::vector<Landmark>& points,

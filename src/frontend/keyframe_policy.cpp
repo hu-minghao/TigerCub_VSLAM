@@ -1,10 +1,10 @@
-#include "extras/vslam_keyframe_localization/keyframe_policy.h"
+#include "tiger_vslam/keyframe_policy.h"
 
 #include <algorithm>
 #include <cmath>
 #include <unordered_map>
 
-#include "extras/vslam_keyframe_localization/stereo_model_context.h"
+#include "tiger_vslam/stereo_model_context.h"
 
 namespace keyframe {
 namespace {

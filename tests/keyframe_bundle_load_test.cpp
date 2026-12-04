@@ -6,9 +6,9 @@
 #include <mutex>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/bundle_worker.h"
-#include "extras/vslam_keyframe_localization/stereo_factor_factory.h"
 #include "keyframe_backend_load_fixture.h"
+#include "tiger_vslam/bundle_worker.h"
+#include "tiger_vslam/stereo_factor_factory.h"
 
 using namespace keyframe;
 namespace {

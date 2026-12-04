@@ -12,7 +12,8 @@
 #include <cmath>
 #include <iterator>
 
-#include "extras/vslam_keyframe_localization/runtime_views.h"
+#include "tiger_vslam/camera_frustum.h"
+#include "tiger_vslam/runtime_views.h"
 namespace keyframe {
 namespace {
 QColor AssociationColor(int shared, int maximum) {
@@ -351,12 +352,15 @@ void TrajectoryView::paintEvent(QPaintEvent*) {
     const auto& pose = snapshot_->trajectory.back().pose;
     const Vector3 camera = pose.Center();
     const double size = std::max(.12, 12 / scale_);
-    const auto front = [&](double x, double y) {
-      return Project(camera +
-                     pose.rotation.transpose() * (size * Vector3(x, y, 1.6)));
+    const auto project_frustum = [&](const CameraFrustumPoints& geometry) {
+      std::array<QPointF, 4> projection;
+      for (size_t i = 0; i < geometry.size(); ++i)
+        projection[i] =
+            Project(camera + pose.rotation.transpose() *
+                                 (size * Vector3(geometry[i].data())));
+      return projection;
     };
-    const QPointF corners[] = {front(-1, -.7), front(1, -.7), front(1, .7),
-                               front(-1, .7)};
+    const auto corners = project_frustum(kCameraFrustumFront);
     const QPointF camera_pixel = Project(camera);
     p.setPen(QPen(QColor("#ffb360"), 2));
     for (int i = 0; i < 4; ++i) {
@@ -364,11 +368,10 @@ void TrajectoryView::paintEvent(QPaintEvent*) {
       p.drawLine(corners[i], corners[(i + 1) % 4]);
     }
     // Image coordinates increase to the right and down in the camera frame.
-    const QPointF marker[] = {front(-.78, -.53), front(-.42, -.53),
-                              front(-.42, -.17), front(-.78, -.17)};
+    const auto marker = project_frustum(kCameraFrustumTopLeft);
     p.setPen(QPen(QColor("#633e25"), .75));
     p.setBrush(QColor("#fff0b4"));
-    p.drawConvexPolygon(marker, 4);
+    p.drawConvexPolygon(marker.data(), marker.size());
     p.setBrush(Qt::NoBrush);
   }
   if (associations_visible_) {

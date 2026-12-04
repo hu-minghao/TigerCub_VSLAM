@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-#include "extras/vslam_keyframe_localization/async_loop_correction.h"
+#include "tiger_vslam/async_loop_correction.h"
 
 namespace keyframe {
 struct RelocalizerTestPeer {

@@ -7,8 +7,8 @@
 #include <string>
 #include <vector>
 
-#include "extras/vslam_keyframe_localization/local_mapping_types.h"
-#include "extras/vslam_keyframe_localization/online_odometry.h"
+#include "tiger_vslam/local_mapping_types.h"
+#include "tiger_vslam/online_odometry.h"
 
 namespace keyframe {
 namespace {

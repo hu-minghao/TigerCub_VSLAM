@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/observation_contract.h"
+#include "tiger_vslam/observation_contract.h"
 
 #include <Eigen/Cholesky>
 #include <Eigen/Geometry>

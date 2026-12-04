@@ -1,8 +1,8 @@
-#include "extras/vslam_keyframe_localization/legacy.h"
+#include "tiger_vslam/legacy.h"
 
 cv::Mat render_status(const KeyframeVslam& slam) {
   cv::Mat canvas(600, 900, CV_8UC3, cv::Scalar(29, 33, 42));
-  std::vector<std::string> lines = {"KEYFRAME VSLAM PIPELINE", ""};
+  std::vector<std::string> lines = {"TigerVSLAM", ""};
   if (slam.records().empty()) {
     lines.push_back(
         "Next_frame: buffer first image, then initialize from two views.");
@@ -84,7 +84,7 @@ void draw_vslam_scene(const KeyframeVslam& slam) {
 void show_offline_viewer(KeyframeVslam& slam,
                          const std::vector<FrameData>& frames) {
   pangolin::CreateWindowAndBind(
-      "Keyframe VSLAM | initialization, PnP, mapping and local BA", 1600, 950);
+      "TigerVSLAM | initialization, PnP, mapping and local BA", 1600, 950);
   glEnable(GL_DEPTH_TEST);
   glClearColor(.04f, .05f, .08f, 1);
   auto& panel = pangolin::CreatePanel("ui").SetBounds(

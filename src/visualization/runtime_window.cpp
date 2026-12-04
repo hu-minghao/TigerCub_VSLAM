@@ -1,4 +1,4 @@
-#include "extras/vslam_keyframe_localization/runtime_window.h"
+#include "tiger_vslam/runtime_window.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -7,7 +7,9 @@
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
+#include <QIcon>
 #include <QLabel>
+#include <QPixmap>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QScreen>
@@ -18,7 +20,7 @@
 #include <QVariant>
 #include <algorithm>
 
-#include "extras/vslam_keyframe_localization/runtime_views.h"
+#include "tiger_vslam/runtime_views.h"
 namespace keyframe {
 namespace {
 QLabel* Label(const QString& name) {
@@ -62,12 +64,15 @@ void AddControlDivider(QHBoxLayout* controls) {
 }  // namespace
 RuntimeWindow::RuntimeWindow(RuntimeController& controller)
     : controller_(controller) {
-  setWindowTitle("EuRoC · 双目关键帧 VSLAM 运行调试");
+  setWindowTitle("TigerVSLAM · 斑斓 VSLAM");
+  setWindowIcon(QIcon(":/tiger_vslam/logo.png"));
   setObjectName("runtimeWindow");
   resize(1600, 950);
   setStyleSheet(
       "QWidget {font-family:'Noto Sans CJK SC';font-size:12px;color:#eef6ff;}"
       "QWidget#runtimeWindow {background:#0b121e;}"
+      "QLabel#brandTitle {font-size:17px;font-weight:bold;color:#eef6ff;}"
+      "QLabel#brandSubtitle {font-size:11px;color:#2ee6df;}"
       "QWidget[panel='true'] {background:#111c2d;border:1px solid #1e3148;"
       "border-radius:6px;}"
       "QLabel[sectionTitle='true'] {font-weight:bold;color:#eef6ff;}"
@@ -103,6 +108,24 @@ RuntimeWindow::RuntimeWindow(RuntimeController& controller)
   auto* root = new QVBoxLayout(this);
   root->setContentsMargins(8, 6, 8, 6);
   root->setSpacing(5);
+  auto* brand_row = new QHBoxLayout;
+  brand_row->setContentsMargins(2, 0, 2, 0);
+  brand_row->setSpacing(8);
+  auto* logo = new QLabel;
+  logo->setObjectName("brandLogo");
+  logo->setPixmap(
+      QPixmap(":/tiger_vslam/logo.png")
+          .scaled(40, 40, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+  logo->setFixedSize(40, 40);
+  brand_row->addWidget(logo);
+  auto* brand = new QLabel("TigerVSLAM");
+  brand->setObjectName("brandTitle");
+  brand_row->addWidget(brand);
+  auto* brand_subtitle = new QLabel("双目视觉 SLAM 调试台");
+  brand_subtitle->setObjectName("brandSubtitle");
+  brand_row->addWidget(brand_subtitle);
+  brand_row->addStretch(1);
+  root->addLayout(brand_row);
   auto* run_status = new QHBoxLayout;
   run_status->setSpacing(8);
   status_ = Label("statusLabel");
@@ -362,10 +385,14 @@ RuntimeWindow::RuntimeWindow(RuntimeController& controller)
 }
 int RunStereoWindow(int argc, char** argv, const std::filesystem::path& dataset,
                     const std::filesystem::path& output,
-                    const StereoConfig& config) {
+                    const StereoConfig& config,
+                    std::shared_ptr<const StereoSequence> sequence,
+                    LogLevel log_level) {
   QApplication app(argc, argv);
+  app.setApplicationName("TigerVSLAM");
   app.setFont(QFont("Noto Sans CJK SC", 10));
-  RuntimeController controller(dataset, output, config);
+  RuntimeController controller(dataset, output, config, std::move(sequence),
+                               log_level);
   RuntimeWindow window(controller);
   const auto available = QApplication::primaryScreen()->availableGeometry();
   window.resize(std::min(1600, available.width() - 40),

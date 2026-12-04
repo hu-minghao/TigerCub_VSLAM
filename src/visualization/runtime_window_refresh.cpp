@@ -6,8 +6,8 @@
 #include <algorithm>
 #include <cmath>
 
-#include "extras/vslam_keyframe_localization/runtime_views.h"
-#include "extras/vslam_keyframe_localization/runtime_window.h"
+#include "tiger_vslam/runtime_views.h"
+#include "tiger_vslam/runtime_window.h"
 namespace keyframe {
 namespace {
 QString TrackingName(TrackingState state) {

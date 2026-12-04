@@ -1,11 +1,11 @@
-#include "extras/vslam_keyframe_localization/keyframe_policy.h"
+#include "tiger_vslam/keyframe_policy.h"
 
 #include <cmath>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/stereo_model_context.h"
+#include "tiger_vslam/stereo_model_context.h"
 
 namespace {
 using namespace keyframe;

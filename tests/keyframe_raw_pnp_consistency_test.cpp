@@ -6,9 +6,9 @@
 #include <random>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/observation_contract.h"
-#include "extras/vslam_keyframe_localization/stereo_archive.h"
-#include "extras/vslam_keyframe_localization/stereo_factor_factory.h"
+#include "tiger_vslam/observation_contract.h"
+#include "tiger_vslam/stereo_archive.h"
+#include "tiger_vslam/stereo_factor_factory.h"
 
 namespace {
 using namespace keyframe;

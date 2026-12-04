@@ -6,10 +6,10 @@
 #include <opencv2/video/tracking.hpp>
 #include <stdexcept>
 
-#include "extras/vslam_keyframe_localization/euroc.h"
-#include "extras/vslam_keyframe_localization/exposure_temporal_flow.h"
-#include "extras/vslam_keyframe_localization/stereo_model_context.h"
-#include "extras/vslam_keyframe_localization/stereo_temporal_cycle.h"
+#include "tiger_vslam/euroc.h"
+#include "tiger_vslam/exposure_temporal_flow.h"
+#include "tiger_vslam/stereo_model_context.h"
+#include "tiger_vslam/stereo_temporal_cycle.h"
 
 namespace {
 void Check(bool ok, const char* message) {
