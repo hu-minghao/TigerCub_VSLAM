@@ -1,0 +1,172 @@
+#include "extras/vslam_keyframe_localization/raw_stereo_frontend.h"
+
+#include <algorithm>
+#include <cmath>
+#include <opencv2/imgproc.hpp>
+#include <opencv2/video/tracking.hpp>
+#include <stdexcept>
+
+#include "extras/vslam_keyframe_localization/exposure_temporal_flow.h"
+#include "extras/vslam_keyframe_localization/feature_parallel.h"
+#include "extras/vslam_keyframe_localization/stereo_model_context.h"
+#include "extras/vslam_keyframe_localization/stereo_photometric.h"
+
+namespace keyframe {
+namespace {
+bool Inside(const cv::Point2f& pixel, const cv::Mat& image, int margin = 10) {
+  return std::isfinite(pixel.x) && std::isfinite(pixel.y) &&
+         pixel.x >= margin && pixel.y >= margin &&
+         pixel.x < image.cols - margin && pixel.y < image.rows - margin;
+}
+const cv::TermCriteria kCriteria(cv::TermCriteria::COUNT |
+                                     cv::TermCriteria::EPS,
+                                 40, .001);
+}  // namespace
+std::vector<Observation> RawStereoFrontend::Track(
+    const cv::Mat& previous, const cv::Mat& current,
+    const std::vector<Observation>& features,
+    double previous_over_current_gain) const {
+  if (features.empty()) return {};
+  std::vector<cv::Point2f> before, after, reverse;
+  for (const auto& feature : features) before.push_back(feature.pixel);
+  auto flow = ExposureTemporalFlow(previous, current, before, false,
+                                   previous_over_current_gain);
+  after = std::move(flow.forward);
+  std::vector<Observation> result;
+  for (size_t i = 0; i < features.size(); ++i)
+    if (flow.valid[i]) {
+      auto feature = features[i];
+      const auto delta = after[i] - feature.pixel;
+      feature.pixel = after[i];
+      if (feature.right >= 0) feature.right += delta.x;
+      if (feature.right_y >= 0) feature.right_y += delta.y;
+      result.push_back(feature);
+    }
+  return result;
+}
+void RawStereoFrontend::MatchStereo(const StereoImages& images,
+                                    std::vector<Observation>& features,
+                                    bool refine) const {
+  StereoLkPyramids stereo_flow(images);
+  MatchStereo(stereo_flow, features, refine);
+}
+
+void RawStereoFrontend::MatchStereo(StereoLkPyramids& stereo_flow,
+                                    std::vector<Observation>& features,
+                                    bool refine) const {
+  MatchStereoAndTriangulate(stereo_flow, features, refine, nullptr);
+}
+
+void RawStereoFrontend::MatchStereoAndTriangulate(
+    StereoLkPyramids& stereo_flow, std::vector<Observation>& features,
+    bool refine, std::vector<Vector3>* points) const {
+  if (features.empty()) return;
+  const auto& images = stereo_flow.images();
+  const size_t count = features.size();
+  std::vector<cv::Point2f> left(count), right(count);
+  std::vector<unsigned char> valid(count, 0);
+  for (size_t i = 0; i < count; ++i) {
+    left[i] = features[i].pixel;
+    Eigen::Vector3d bearing;
+    Eigen::Vector2d seed;
+    if (!Inside(left[i], images.left)) continue;
+    if (std::isfinite(features[i].right) && features[i].right >= 0 &&
+        std::isfinite(features[i].right_y) && features[i].right_y >= 0) {
+      right[i] = {features[i].right, features[i].right_y};
+    } else if (context_->rig().UnprojectLeft({left[i].x, left[i].y}, bearing) &&
+               context_->rig().ProjectRight(bearing * 5.0, seed)) {
+      right[i] = {static_cast<float>(seed.x()), static_cast<float>(seed.y())};
+    } else {
+      continue;
+    }
+    if (std::isfinite(right[i].x) && std::isfinite(right[i].y)) valid[i] = 1;
+  }
+  if (std::any_of(valid.begin(), valid.end(), [](auto value) { return value; }))
+    stereo_flow.BuildIfNeeded();
+  const auto& left_pyramid = stereo_flow.left_;
+  const auto& right_pyramid = stereo_flow.right_;
+  auto match = [&](size_t begin, size_t end) {
+    std::vector<cv::Point2f> local_left, local_right;
+    std::vector<size_t> indices;
+    local_left.reserve(end - begin);
+    local_right.reserve(end - begin);
+    indices.reserve(end - begin);
+    for (size_t i = begin; i < end; ++i) {
+      features[i].right = features[i].right_y = -1.f;
+      if (!valid[i]) continue;
+      indices.push_back(i);
+      local_left.push_back(left[i]);
+      local_right.push_back(right[i]);
+    }
+    if (local_left.empty()) return;
+    std::vector<cv::Point2f> local_reverse(local_right.size());
+    std::vector<unsigned char> local_forward(local_right.size()),
+        local_backward(local_right.size());
+    std::vector<float> local_errors(local_right.size()),
+        local_backward_errors(local_right.size());
+    cv::calcOpticalFlowPyrLK(
+        left_pyramid, right_pyramid, local_left, local_right, local_forward,
+        local_errors, StereoLkPyramids::kWindow, StereoLkPyramids::kMaxLevel,
+        kCriteria, cv::OPTFLOW_USE_INITIAL_FLOW);
+    cv::calcOpticalFlowPyrLK(right_pyramid, left_pyramid, local_right,
+                             local_reverse, local_backward,
+                             local_backward_errors, StereoLkPyramids::kWindow,
+                             StereoLkPyramids::kMaxLevel, kCriteria);
+    for (size_t i = 0; i < local_right.size(); ++i) {
+      const size_t index = indices[i];
+      auto& matched = local_right[i];
+      Vector3 point;
+      const auto triangulate = [&] {
+        return context_->rig().Triangulate({left[index].x, left[index].y},
+                                           {matched.x, matched.y}, .3, 65,
+                                           point);
+      };
+      if (!local_forward[i] || !local_backward[i] ||
+          !Inside(matched, images.right) || !(local_errors[i] < 20) ||
+          !(cv::norm(left[index] - local_reverse[i]) < .5) || !triangulate())
+        continue;
+      if (refine && photometric_stereo_) {
+        StereoPhotometricRefiner().Refine(images, left[index], matched, true);
+        if (!Inside(matched, images.right) || !triangulate()) continue;
+      }
+      features[index].right = matched.x;
+      features[index].right_y = matched.y;
+      if (points) (*points)[index] = point;
+    }
+  };
+  if (parallel_ && count > 1)
+    parallel_->Run(count, match);
+  else
+    match(0, count);
+}
+std::vector<StereoSeed> RawStereoFrontend::PrepareSeeds(
+    const StereoImages& images, const StereoFrame& frame, int target) const {
+  StereoLkPyramids stereo_flow(images);
+  return PrepareSeeds(stereo_flow, frame, target);
+}
+
+std::vector<StereoSeed> RawStereoFrontend::PrepareSeeds(
+    StereoLkPyramids& stereo_flow, const StereoFrame& frame, int target) const {
+  const int needed = target - static_cast<int>(frame.observations.size());
+  if (needed <= 0) return {};
+  const auto& images = stereo_flow.images();
+  cv::Mat mask(images.left.size(), CV_8U, cv::Scalar(0));
+  if (mask.cols <= 30 || mask.rows <= 30) return {};
+  mask(cv::Rect(15, 15, mask.cols - 30, mask.rows - 30)).setTo(255);
+  for (const auto& feature : frame.observations)
+    cv::circle(mask, feature.pixel, 9, cv::Scalar(0), -1);
+  std::vector<cv::Point2f> corners;
+  cv::goodFeaturesToTrack(images.left, corners, needed, .008, 10, mask, 5);
+  if (corners.empty()) return {};
+  cv::cornerSubPix(images.left, corners, {4, 4}, {-1, -1}, kCriteria);
+  std::vector<Observation> added;
+  for (const auto& corner : corners) added.push_back({-1, corner, -1});
+  std::vector<Vector3> triangulated(added.size());
+  MatchStereoAndTriangulate(stereo_flow, added, true, &triangulated);
+  std::vector<StereoSeed> seeds;
+  for (size_t i = 0; i < added.size(); ++i)
+    if (added[i].right >= 0) seeds.push_back({added[i], triangulated[i]});
+  return seeds;
+}
+
+}  // namespace keyframe

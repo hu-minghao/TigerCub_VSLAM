@@ -1,0 +1,265 @@
+#include <algorithm>
+#include <fstream>
+#include <iterator>
+#include <locale>
+#include <opencv2/calib3d.hpp>
+#include <opencv2/imgcodecs.hpp>
+#include <opencv2/imgproc.hpp>
+#include <sstream>
+#include <stdexcept>
+#include <utility>
+
+#include "extras/vslam_keyframe_localization/euroc.h"
+#include "extras/vslam_keyframe_localization/image_geometry.h"
+#include "extras/vslam_keyframe_localization/raw_stereo_input.h"
+#include "extras/vslam_keyframe_localization/stereo_model_context.h"
+
+namespace keyframe {
+namespace {
+std::vector<double> Array(const std::string& text, const std::string& name) {
+  const auto key = text.find(name + ":");
+  if (key == std::string::npos)
+    throw std::runtime_error("Missing calibration: " + name);
+  const auto first = text.find('[', key), last = text.find(']', first);
+  if (first == std::string::npos || last == std::string::npos)
+    throw std::runtime_error("Bad calibration array: " + name);
+  std::string array = text.substr(first + 1, last - first - 1);
+  std::replace(array.begin(), array.end(), ',', ' ');
+  std::istringstream stream(array);
+  std::vector<double> values;
+  for (double value; stream >> value;) values.push_back(value);
+  return values;
+}
+struct Calibration {
+  cv::Mat matrix, distortion;
+  Eigen::Matrix4d body_from_camera;
+  cv::Size size;
+  bool equidistant = false;
+};
+Calibration ReadCalibration(const std::filesystem::path& path) {
+  std::ifstream stream(path);
+  if (!stream) throw std::runtime_error("Cannot read " + path.string());
+  const std::string text((std::istreambuf_iterator<char>(stream)), {});
+  const auto intrinsics = Array(text, "intrinsics"),
+             distortion = Array(text, "distortion_coefficients"),
+             extrinsic = Array(text, "T_BS"),
+             resolution = Array(text, "resolution");
+  if (intrinsics.size() != 4 || distortion.size() != 4 ||
+      extrinsic.size() != 16 || resolution.size() != 2)
+    throw std::runtime_error("Invalid camera calibration dimensions");
+  Calibration result;
+  const auto model_key = text.find("distortion_model:");
+  if (model_key != std::string::npos) {
+    std::istringstream model(text.substr(model_key + 17));
+    std::string name;
+    model >> name;
+    if (name != "radial-tangential" && name != "equidistant")
+      throw std::runtime_error("Unsupported camera distortion model: " + name);
+    result.equidistant = name == "equidistant";
+  }
+  result.matrix = (cv::Mat_<double>(3, 3) << intrinsics[0], 0, intrinsics[2], 0,
+                   intrinsics[1], intrinsics[3], 0, 0, 1);
+  result.distortion = cv::Mat(distortion).clone().reshape(1, 1);
+  result.size = {static_cast<int>(resolution[0]),
+                 static_cast<int>(resolution[1])};
+  for (int row = 0; row < 4; ++row)
+    for (int col = 0; col < 4; ++col)
+      result.body_from_camera(row, col) = extrinsic[4 * row + col];
+  return result;
+}
+CameraCalibration PhysicalCalibration(const Calibration& c) {
+  return {
+      c.equidistant ? CameraProjection::kKannalaBrandt4
+                    : CameraProjection::kRadTan,
+      c.size.width,
+      c.size.height,
+      {c.matrix.at<double>(0, 0), c.matrix.at<double>(1, 1),
+       c.matrix.at<double>(0, 2), c.matrix.at<double>(1, 2)},
+      std::vector<double>(c.distortion.ptr<double>(),
+                          c.distortion.ptr<double>() + c.distortion.total())};
+}
+CameraCalibration VirtualCalibration(const cv::Mat& projection, cv::Size size) {
+  return {CameraProjection::kPinhole,
+          size.width,
+          size.height,
+          {projection.at<double>(0, 0), projection.at<double>(1, 1),
+           projection.at<double>(0, 2), projection.at<double>(1, 2)},
+          {}};
+}
+Eigen::Matrix4d SourceFromVirtual(const cv::Mat& rectification) {
+  Eigen::Matrix4d pose = Eigen::Matrix4d::Identity();
+  for (int row = 0; row < 3; ++row)
+    for (int col = 0; col < 3; ++col)
+      pose(row, col) = rectification.at<double>(col, row);
+  return pose;
+}
+std::vector<std::pair<int64_t, std::string>> ImageList(
+    const std::filesystem::path& path) {
+  std::ifstream stream(path);
+  if (!stream) throw std::runtime_error("Cannot read " + path.string());
+  std::vector<std::pair<int64_t, std::string>> result;
+  for (std::string line; std::getline(stream, line);) {
+    if (line.empty() || line[0] == '#') continue;
+    const auto comma = line.find(',');
+    if (comma == std::string::npos)
+      throw std::runtime_error("Invalid camera list");
+    auto filename = line.substr(comma + 1);
+    if (!filename.empty() && filename.back() == '\r') filename.pop_back();
+    const int64_t timestamp = std::stoll(line.substr(0, comma));
+    if (!result.empty() && timestamp <= result.back().first)
+      throw std::runtime_error("Camera timestamps are not increasing");
+    result.emplace_back(timestamp, filename);
+  }
+  return result;
+}
+}  // namespace
+cv::Mat Camera::Matrix() const {
+  return (cv::Mat_<double>(3, 3) << fx, 0, cx, 0, fy, cy, 0, 0, 1);
+}
+CameraPose Compose(const CameraPose& a, const CameraPose& b) {
+  return {a.rotation * b.rotation, a.rotation * b.translation + a.translation};
+}
+CameraPose Inverse(const CameraPose& pose) {
+  return {pose.rotation.transpose(), pose.Center()};
+}
+EurocReader::EurocReader(const std::filesystem::path& directory,
+                         StereoImageMode mode)
+    : directory_(directory), image_mode_(mode) {
+  if (image_mode_ != StereoImageMode::kRectified &&
+      image_mode_ != StereoImageMode::kRawModel)
+    throw std::invalid_argument("Invalid stereo image mode");
+  const auto left = ImageList(directory / "cam0/data.csv"),
+             right = ImageList(directory / "cam1/data.csv");
+  if (left.empty() || left != right)
+    throw std::runtime_error(
+        "Stereo images must have identical timestamps and filenames");
+  for (const auto& item : left) {
+    timestamps_.push_back(item.first);
+    filenames_.push_back(item.second);
+  }
+  const auto a = ReadCalibration(directory / "cam0/sensor.yaml"),
+             b = ReadCalibration(directory / "cam1/sensor.yaml");
+  if (a.size != b.size) throw std::runtime_error("Stereo image sizes differ");
+  if (image_mode_ == StereoImageMode::kRectified &&
+      (a.equidistant || b.equidistant))
+    throw std::runtime_error(
+        "Rectified image mode is unavailable for fisheye cameras; use raw");
+  body_from_camera_ = a.body_from_camera;
+  const Eigen::Matrix4d transform =
+      b.body_from_camera.inverse() * a.body_from_camera;
+  physical_model_ = std::make_shared<StereoModelContext>(
+      PhysicalCalibration(a), PhysicalCalibration(b), a.body_from_camera,
+      b.body_from_camera);
+  if (image_mode_ == StereoImageMode::kRawModel) {
+    left_exposures_ =
+        ReadRawExposures(directory / "cam0/exposure.csv", timestamps_);
+    right_exposures_ =
+        ReadRawExposures(directory / "cam1/exposure.csv", timestamps_);
+    camera_ = physical_model_->nominalCamera();
+    rectification_ = Matrix3::Identity();
+    auto geometry = [&](int side) {
+      ImageGeometrySpec spec;
+      spec.camera_id = spec.source_camera_id = side;
+      spec.domain = MeasurementDomain::kRawSensorPixel;
+      spec.source_model = MakeCameraModel((side ? physical_model_->rig().right()
+                                                : physical_model_->rig().left())
+                                              .calibration());
+      spec.working_model = spec.source_model;
+      spec.calibration_version = spec.working_calibration_version =
+          physical_model_->fingerprint();
+      spec.processing_version = "raw-unchanged;16-bit-shift=8";
+      return std::make_shared<const ImageGeometry>(std::move(spec));
+    };
+    left_geometry_ = geometry(0);
+    right_geometry_ = geometry(1);
+    return;
+  }
+  cv::Mat rotation(3, 3, CV_64F), translation(3, 1, CV_64F);
+  for (int row = 0; row < 3; ++row) {
+    translation.at<double>(row) = transform(row, 3);
+    for (int col = 0; col < 3; ++col)
+      rotation.at<double>(row, col) = transform(row, col);
+  }
+  cv::Mat r0, r1, p0, p1, q;
+  cv::stereoRectify(a.matrix, a.distortion, b.matrix, b.distortion, a.size,
+                    rotation, translation, r0, r1, p0, p1, q,
+                    cv::CALIB_ZERO_DISPARITY, 0);
+  camera_ = {p0.at<double>(0, 0), p0.at<double>(1, 1), p0.at<double>(0, 2),
+             p0.at<double>(1, 2), -p1.at<double>(0, 3) / p1.at<double>(0, 0)};
+  if (camera_.baseline <= 0 || camera_.fx <= 0)
+    throw std::runtime_error("Invalid rectified stereo baseline");
+  for (int row = 0; row < 3; ++row)
+    for (int col = 0; col < 3; ++col)
+      rectification_(row, col) = r0.at<double>(row, col);
+  cv::initUndistortRectifyMap(a.matrix, a.distortion, r0, p0, a.size, CV_32FC1,
+                              left_x_, left_y_);
+  cv::initUndistortRectifyMap(b.matrix, b.distortion, r1, p1, b.size, CV_32FC1,
+                              right_x_, right_y_);
+  rectified_model_ = std::make_shared<StereoModelContext>(
+      VirtualCalibration(p0, a.size), VirtualCalibration(p1, b.size),
+      a.body_from_camera * SourceFromVirtual(r0),
+      b.body_from_camera * SourceFromVirtual(r1));
+  std::ostringstream processing;
+  processing.imbue(std::locale::classic());
+  processing << "opencv-" << CV_VERSION << ";rectify=pinhole"
+             << ";flags=" << cv::CALIB_ZERO_DISPARITY
+             << ";alpha/balance=0;fov_scale=1;map=" << CV_32FC1
+             << ";interpolation=" << cv::INTER_LINEAR
+             << ";output=" << a.size.width << 'x' << a.size.height;
+  auto geometry = [&](int side, const cv::Mat& rectification) {
+    ImageGeometrySpec spec;
+    spec.camera_id = side + 2;
+    spec.source_camera_id = side;
+    spec.domain = MeasurementDomain::kRectifiedPixel;
+    spec.source_model = MakeCameraModel(
+        (side ? physical_model_->rig().right() : physical_model_->rig().left())
+            .calibration());
+    spec.working_model = MakeCameraModel((side ? rectified_model_->rig().right()
+                                               : rectified_model_->rig().left())
+                                             .calibration());
+    spec.source_from_working_rotation =
+        SourceFromVirtual(rectification).topLeftCorner<3, 3>();
+    spec.calibration_version = physical_model_->fingerprint();
+    spec.working_calibration_version = rectified_model_->fingerprint();
+    spec.processing_version = processing.str();
+    return std::make_shared<const ImageGeometry>(std::move(spec));
+  };
+  left_geometry_ = geometry(0, r0);
+  right_geometry_ = geometry(1, r1);
+}
+const std::shared_ptr<const StereoModelContext>& EurocReader::physicalModel()
+    const {
+  return physical_model_;
+}
+const std::shared_ptr<const StereoModelContext>& EurocReader::rectifiedModel()
+    const {
+  return rectified_model_;
+}
+const ImageGeometry& EurocReader::leftGeometry() const {
+  return *left_geometry_;
+}
+const ImageGeometry& EurocReader::rightGeometry() const {
+  return *right_geometry_;
+}
+StereoImages EurocReader::Read(int index) const {
+  const auto& name = filenames_.at(index);
+  if (image_mode_ == StereoImageMode::kRawModel) {
+    const cv::Size size(physical_model_->width(), physical_model_->height());
+    return {ReadRawImage(directory_ / "cam0/data" / name, size),
+            ReadRawImage(directory_ / "cam1/data" / name, size),
+            left_exposures_.empty() ? 0 : left_exposures_.at(index),
+            right_exposures_.empty() ? 0 : right_exposures_.at(index)};
+  }
+  const cv::Mat a = cv::imread((directory_ / "cam0/data" / name).string(),
+                               cv::IMREAD_GRAYSCALE),
+                b = cv::imread((directory_ / "cam1/data" / name).string(),
+                               cv::IMREAD_GRAYSCALE);
+  if (a.empty() || b.empty() || a.size() != left_x_.size() ||
+      b.size() != right_x_.size())
+    throw std::runtime_error("Missing or wrong-sized stereo images: " + name);
+  StereoImages result;
+  cv::remap(a, result.left, left_x_, left_y_, cv::INTER_LINEAR);
+  cv::remap(b, result.right, right_x_, right_y_, cv::INTER_LINEAR);
+  return result;
+}
+}  // namespace keyframe

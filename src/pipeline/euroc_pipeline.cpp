@@ -1,0 +1,629 @@
+#include <algorithm>
+#include <chrono>
+#include <fstream>
+#include <iostream>
+#include <memory>
+#include <opencv2/core.hpp>
+#include <optional>
+#include <stdexcept>
+
+#include "extras/vslam_keyframe_localization/async_loop_session.h"
+#include "extras/vslam_keyframe_localization/bundle_worker.h"
+#include "extras/vslam_keyframe_localization/cross_keyframe_landmarks.h"
+#include "extras/vslam_keyframe_localization/euroc_keyframe_mapping.h"
+#include "extras/vslam_keyframe_localization/euroc_long_term_pipeline.h"
+#include "extras/vslam_keyframe_localization/euroc_pipeline_finish.h"
+#include "extras/vslam_keyframe_localization/euroc_pipeline_updates.h"
+#include "extras/vslam_keyframe_localization/feature_parallel.h"
+#include "extras/vslam_keyframe_localization/frame_tracker.h"
+#include "extras/vslam_keyframe_localization/frontend_telemetry.h"
+#include "extras/vslam_keyframe_localization/image_input_log.h"
+#include "extras/vslam_keyframe_localization/imu.h"
+#include "extras/vslam_keyframe_localization/local_ba_controller.h"
+#include "extras/vslam_keyframe_localization/local_mapping_worker.h"
+#include "extras/vslam_keyframe_localization/map_export.h"
+#include "extras/vslam_keyframe_localization/online_odometry.h"
+#include "extras/vslam_keyframe_localization/runtime_cancellation.h"
+#include "extras/vslam_keyframe_localization/runtime_data.h"
+#include "extras/vslam_keyframe_localization/stereo_anchor.h"
+#include "extras/vslam_keyframe_localization/stereo_archive.h"
+#include "extras/vslam_keyframe_localization/stereo_direct.h"
+#include "extras/vslam_keyframe_localization/stereo_factor_factory.h"
+#include "extras/vslam_keyframe_localization/stereo_joint.h"
+#include "extras/vslam_keyframe_localization/stereo_keyframe.h"
+#include "extras/vslam_keyframe_localization/stereo_local_map.h"
+#include "extras/vslam_keyframe_localization/stereo_model_context.h"
+#include "extras/vslam_keyframe_localization/stereo_pipeline_config.h"
+#include "extras/vslam_keyframe_localization/stereo_run_summary.h"
+#include "extras/vslam_keyframe_localization/stereo_support.h"
+#include "extras/vslam_keyframe_localization/stereo_temporal_cycle.h"
+#include "extras/vslam_keyframe_localization/stereo_triangulation.h"
+#include "extras/vslam_keyframe_localization/trajectory_output.h"
+
+namespace keyframe {
+void ProcessEuroc(const std::filesystem::path& dataset,
+                  const std::filesystem::path& output,
+                  const StereoConfig& requested_config,
+                  const PipelineHooks& hooks) {
+  using Stage = FrontendStage;
+  const StereoConfig config = ValidateStereoPipelineConfig(requested_config);
+  const bool raw = config.image_mode == StereoImageMode::kRawModel;
+  EurocReader reader(dataset, config.image_mode);
+  auto geometry = std::make_shared<const StereoObservationGeometry>(
+      reader.camera(), reader.physicalModel(), reader.model(),
+      reader.leftGeometry(), reader.rightGeometry());
+  const SessionId session = NewObservationSession();
+  auto noise = std::make_shared<const ObservationNoise>(
+      config.pixel_noise, raw ? "raw_sensor_pixel" : "rectified_pixel");
+  ObservationPublisher publisher(session, geometry, noise);
+  auto factory = std::make_shared<const StereoFactorFactory>(
+      reader.camera(), geometry, session, noise);
+  const auto raw_context = raw ? reader.model() : nullptr;
+  cv::setNumThreads(config.cv_threads);
+  cv::setRNGSeed(7);
+  std::filesystem::create_directories(output);
+  {
+    std::ofstream pending(output / "run.json");
+    if (!pending) throw std::runtime_error("Cannot write run manifest");
+    pending << "{\"completed\":false}\n";
+  }
+  std::filesystem::remove(output / "final_loop_refinement.json");
+  for (const auto* stage : {"final_loop_graph_candidate", "post_final_loop"}) {
+    const auto directory = output / "optimization_stages" / stage;
+    for (const auto* file : {"trajectory.csv", "trajectory.tum", "stage.json"})
+      std::filesystem::remove(directory / file);
+    if (std::filesystem::is_directory(directory) &&
+        std::filesystem::is_empty(directory))
+      std::filesystem::remove(directory);
+  }
+  if (!config.long_term_map_input.empty()) {
+    ProcessLongTermLocalization(reader, output, config, hooks, geometry, noise,
+                                factory, session);
+    return;
+  }
+  // Invalidate this run's diagnostics before any work or cancellation callback.
+  // Single-entry removal preserves unexpected nonempty directories and reports
+  // their cleanup failure instead of deleting their contents.
+  for (const auto* name :
+       {"landmark_quality.json", "landmark_quality.json.pending",
+        "landmark_quality.csv", "landmark_maintenance.csv"})
+    std::filesystem::remove(output / name);
+  const auto started = std::chrono::steady_clock::now();
+  std::unique_ptr<StereoSupportLog> support_log;
+  if (config.support_diagnostics)
+    support_log = std::make_unique<StereoSupportLog>(
+        reader.camera(), output / "stereo_support.csv");
+  std::ofstream budget_log(output / "tracking_budget.csv");
+  if (!budget_log) throw std::runtime_error("Cannot write tracking budget log");
+  budget_log
+      << "frame,map_revision,geometry_generation,reference_timestamp,"
+         "snapshot_frames,snapshot_points,snapshot_observations,"
+         "observations_dropped,projection_attempts,added_observations,"
+         "skipped_hosts,truncated,soft_time_exceeded,quality_ranked_frames\n";
+  const auto write_budget = [&](const TrackingResult& result) {
+    const auto& w = result.work;
+    budget_log << result.frame.id << "," << result.map_version.value_or(0)
+               << "," << result.geometry_generation.value_or(0) << ","
+               << result.reference_timestamp.value_or(0) << ","
+               << w.snapshot_frames << "," << w.snapshot_points << ","
+               << w.snapshot_observations << "," << w.observations_dropped
+               << "," << w.projection_attempts << "," << w.added_observations
+               << "," << w.skipped_hosts << "," << w.truncated << ","
+               << w.soft_time_exceeded << "," << w.quality_ranked_frames
+               << "\n";
+    budget_log.flush();
+  };
+  std::unique_ptr<PipelineDiagnostics> diagnostics_log;
+  if (config.record_optimization_stages)
+    diagnostics_log = std::make_unique<PipelineDiagnostics>(
+        output, reader.rectification(), started);
+  PipelineHooks mapping_hooks = hooks;
+  mapping_hooks.tracking = [&](const TrackingResult& result) {
+    if (diagnostics_log) diagnostics_log->Record(result);
+    write_budget(result);
+    if (hooks.tracking) hooks.tracking(result);
+  };
+  FeatureParallelExecutor feature_pool(config.frontend_threads);
+  FrameTracker tracker(reader.camera(), config, &feature_pool, raw_context,
+                       factory);
+  auto& frontend = tracker.frontend();
+  auto& optimizer = tracker.optimizer();
+  auto& relocalizer = tracker.relocalizer();
+  FrontendTelemetry telemetry(output, config.profile_frontend);
+  const auto measure = [&telemetry](Stage stage, auto&& callable) {
+    return telemetry.Measure(stage, std::forward<decltype(callable)>(callable));
+  };
+  std::unique_ptr<OnlineOdometryLog> online_log;
+  if (config.record_online_odometry)
+    online_log =
+        std::make_unique<OnlineOdometryLog>(output, reader.rectification());
+  JointStereoOptimizer joint_optimizer(reader.camera(), factory);
+  int local_map_observations = 0;
+  TemporalCycleStatistics cycle_stats;
+  LocalMappingWorker mapping_worker(
+      reader.camera(), config, session, factory, output,
+      LocalMappingWorkerMode::kDedicatedThread, &reader, dataset, hooks,
+      &relocalizer, &telemetry);
+  const auto ready = mapping_worker.WaitResult();
+  if (!ready)
+    throw std::runtime_error("Local mapping worker did not become ready");
+  if (std::holds_alternative<CancelledResult>(*ready)) throw Cancelled{};
+  if (const auto* failure = std::get_if<FailureResult>(&*ready))
+    failure->Rethrow();
+  if (!std::holds_alternative<ReadyResult>(*ready))
+    throw std::logic_error("Unexpected result during local mapping startup");
+  uint64_t map_read_request = 0;
+  const auto read_map = [&](ReadMapMessage message) {
+    message.request_id = ++map_read_request;
+    if (mapping_worker.Submit(std::move(message)) !=
+        LocalMappingSubmit::kAccepted)
+      throw std::runtime_error("Local mapping map read was rejected");
+    auto result = mapping_worker.WaitResult();
+    if (result && std::holds_alternative<CancelledResult>(*result))
+      throw Cancelled{};
+    if (!result || std::holds_alternative<FailureResult>(*result))
+      throw std::runtime_error("Local mapping map read failed");
+    if (!std::holds_alternative<MapReadResult>(*result))
+      throw std::logic_error("Unexpected result for map read");
+    auto value = std::get<MapReadResult>(std::move(*result));
+    if (value.request_id != message.request_id)
+      throw std::logic_error("Local mapping map read id mismatch");
+    return value;
+  };
+  mapping_worker.Run([&](LocalMappingBackend&) {
+    mapping_worker.OpenKeyframeEvents(output, hooks.keyframe);
+  });
+  const int feature_target = std::min(EffectiveFeatureTarget(config),
+                                      config.tracking_budget.max_observations);
+  KeyframePolicy keyframe_policy(
+      reader.camera(), raw_context,
+      config.realtime_priority.value_or(false) ? feature_target : 1200);
+  std::unique_ptr<CrossKeyframeTracker> cross_keyframe;
+  if (config.cross_keyframe_landmarks || config.cross_keyframe_association)
+    cross_keyframe = std::make_unique<CrossKeyframeTracker>();
+  std::ofstream landmark_maintenance;
+  if (cross_keyframe || config.model_multiview) {
+    landmark_maintenance.open(output / "landmark_maintenance.csv");
+    if (!landmark_maintenance)
+      throw std::runtime_error("Cannot open landmark maintenance log");
+    landmark_maintenance
+        << "keyframe,host_candidates,neighborhood_scans,match_attempts,"
+           "matches,triangulated,created,host_cursor,creation_budget_exhausted,"
+           "association_hosts,association_neighborhood_scans,association_point_"
+           "scans,association_attempts,"
+           "association_matches,linked,association_cursor,association_budget_"
+           "exhausted,"
+           "multiview_hosts,multiview_neighborhood_"
+           "scans,"
+           "multiview_observation_scans,multiview_candidates,"
+           "multiview_refined,multiview_cursor,multiview_budget_exhausted\n";
+  }
+  size_t model_multiview_cursor = 0;
+  const auto make_updates = [&](LocalMappingBackend& backend) {
+    return EurocPipelineUpdates{
+        config,
+        hooks,
+        reader,
+        tracker,
+        backend,
+        telemetry,
+        joint_optimizer,
+        &mapping_worker.local_ba(),
+        cross_keyframe.get(),
+        landmark_maintenance.is_open() ? &landmark_maintenance : nullptr,
+        factory.get(),
+        &model_multiview_cursor};
+  };
+  StereoImages previous;
+  int count = static_cast<int>(reader.timestamps().size());
+  if (config.max_frames > 0) count = std::min(count, config.max_frames);
+  if (hooks.started) hooks.started(reader, count);
+  double frontend_finished_ms = 0.0;
+  if (!config.map_input.empty()) {
+    auto archive = LoadStereoArchive(config.map_input);
+    if (archive.frames.size() != static_cast<size_t>(count))
+      throw std::runtime_error(
+          "Stereo archive does not cover the requested images");
+    for (int i = 0; i < count; ++i)
+      if (archive.frames[i].timestamp != reader.timestamps()[i])
+        throw std::runtime_error(
+            "Stereo archive timestamps differ from dataset");
+    mapping_worker.Run([&](LocalMappingBackend& backend) {
+      backend.Import(std::move(archive.frames), std::move(archive.points),
+                     std::move(archive.keyframes));
+      if (config.local_map_tracking)
+        for (int id = 0; id < count; ++id) {
+          if (hooks.cancel_checkpoint) hooks.cancel_checkpoint();
+          const auto images = reader.Read(id);
+          backend.ApplyLegacyUpdate(
+              "archive local-map replay", [&](LocalMapWriteView writable) {
+                const int added =
+                    tracker.RefineReplayMap(images, writable.frames[id],
+                                            writable.frames, writable.points);
+                local_map_observations += added;
+                return added != 0;
+              });
+          if (id % 100 == 0)
+            std::cout << "Local map replay " << id << '/' << count << ", added "
+                      << local_map_observations << std::endl;
+        }
+    });
+    if (hooks.frame) {
+      std::vector<StereoFrame> frames_copy;
+      std::vector<Landmark> points_copy;
+      std::vector<int> keyframes_copy;
+      ReadMapMessage request;
+      request.frames = request.points = request.keyframes = true;
+      request.landmark_display = bool(hooks.landmark_display);
+      auto map = read_map(std::move(request));
+      frames_copy = std::move(map.frames);
+      points_copy = std::move(map.points);
+      keyframes_copy = std::move(map.keyframes);
+      if (hooks.landmark_display)
+        hooks.landmark_display(std::move(map.landmark_display));
+      hooks.frame(reader.Read(count - 1), frames_copy, points_copy,
+                  keyframes_copy, {});
+    }
+  }
+  const int first_frame =
+      static_cast<int>(read_map(ReadMapMessage{}).frame_count);
+  const size_t capacity =
+      std::max(size_t{1},
+               std::min(StereoImagePrefetcher::CapacityForDimensions(
+                            reader.model()->width(), reader.model()->height()),
+                        static_cast<size_t>(count - first_frame)));
+  StereoImagePrefetcher image_input(first_frame, count, capacity,
+                                    [&](int id) { return reader.Read(id); });
+  ImageInputLog image_input_log(output, config.profile_frontend,
+                                config.image_mode, first_frame, count,
+                                image_input);
+  using FrameClock = std::chrono::steady_clock;
+  const auto elapsed_ms = [](FrameClock::time_point start) {
+    return std::chrono::duration<double, std::milli>(FrameClock::now() - start)
+        .count();
+  };
+  std::ofstream waits;
+  if (config.profile_frontend) {
+    waits.open(output / "frontend_waits.csv");
+    if (!waits) throw std::runtime_error("Cannot write frontend wait profile");
+    waits << "frame,boundary_ms,snapshot_ms,commit_ms,history_ms\n";
+  }
+  for (int id = first_frame; id < count; ++id) {
+    const auto capture_map = [&] {
+      if (!hooks.map_ready) return;
+      std::vector<StereoFrame> frames_copy;
+      std::vector<Landmark> points_copy;
+      std::vector<int> keyframes_copy;
+      std::shared_ptr<const AliasRevision> aliases;
+      ReadMapMessage request;
+      request.frames = request.points = request.keyframes = true;
+      request.aliases = true;
+      auto map = read_map(std::move(request));
+      frames_copy = std::move(map.frames);
+      points_copy = std::move(map.points);
+      keyframes_copy = std::move(map.keyframes);
+      aliases = std::move(map.aliases);
+      hooks.map_ready(BuildMapBundle(
+          reader.camera(), reader.rectification(), frames_copy, points_copy,
+          keyframes_copy, relocalizer, ResolveMapVocabularyPath(config),
+          geometry, false, std::move(aliases), session));
+    };
+    const auto before_frame_started = std::chrono::steady_clock::now();
+    if (hooks.before_frame_capture)
+      hooks.before_frame_capture(capture_map);
+    else if (hooks.before_frame)
+      hooks.before_frame();
+    const auto frame_started = std::chrono::steady_clock::now();
+    if (diagnostics_log)
+      diagnostics_log->BeginFrame(frame_started,
+                                  std::chrono::duration<double, std::milli>(
+                                      frame_started - before_frame_started)
+                                      .count());
+    const auto boundary_started = FrameClock::now();
+    if (mapping_worker.Submit(BoundaryMessage{id}) !=
+        LocalMappingSubmit::kAccepted)
+      throw std::runtime_error("Local mapping boundary was rejected");
+    auto boundary_result = mapping_worker.WaitResult();
+    const double boundary_wait_ms = elapsed_ms(boundary_started);
+    if (!boundary_result)
+      throw std::runtime_error("Local mapping boundary failed");
+    if (std::holds_alternative<CancelledResult>(*boundary_result))
+      throw Cancelled{};
+    if (const auto* failure = std::get_if<FailureResult>(&*boundary_result))
+      failure->Rethrow();
+    const auto prepared = measure(Stage::kRead, [&] {
+      return image_input.Next(id, hooks.cancel_checkpoint);
+    });
+    image_input_log.Record(prepared);
+    const auto& images = prepared.images;
+    StereoLkPyramids stereo_flow(images);
+    const auto stamp = [&](StereoFrame& target) {
+      publisher.Stamp(target, images.left_exposure_seconds,
+                      images.right_exposure_seconds);
+    };
+    FrameTrackingCallbacks callbacks;
+    callbacks.prepare = stamp;
+    callbacks.capture_candidates = bool(hooks.frame);
+    callbacks.deadline = MakeFrontendDeadline(
+        frame_started, config.tracking_budget.soft_time_ms);
+    BundleSubmitMetrics snapshot_feedback;
+    const auto snapshot_started = FrameClock::now();
+    const auto requirements = tracker.Requirements(config.tracking_budget);
+    if (mapping_worker.Submit(PrepareSnapshotMessage{
+            std::make_shared<const SnapshotRequirements>(requirements),
+            config.tracking_budget,
+            {},
+            true,
+            [&](const BundleSubmitMetrics& metrics) {
+              snapshot_feedback = metrics;
+            },
+            true,
+            static_cast<uint64_t>(id)}) != LocalMappingSubmit::kAccepted)
+      throw std::runtime_error("Local mapping snapshot was rejected");
+    const auto snapshot_result = mapping_worker.WaitResult();
+    const double snapshot_wait_ms = elapsed_ms(snapshot_started);
+    if (!snapshot_result)
+      throw std::runtime_error("Local mapping snapshot failed");
+    if (std::holds_alternative<CancelledResult>(*snapshot_result))
+      throw Cancelled{};
+    if (const auto* failure = std::get_if<FailureResult>(&*snapshot_result))
+      failure->Rethrow();
+    const auto* snapshot_value = std::get_if<SnapshotResult>(&*snapshot_result);
+    if (!snapshot_value ||
+        snapshot_value->request_id != static_cast<uint64_t>(id))
+      throw std::logic_error("Unexpected local mapping snapshot");
+    if (snapshot_feedback.applied_previous)
+      telemetry.AddBundle(snapshot_feedback.timing);
+    telemetry.RecordLocalBundle(id, "before_tracking", snapshot_feedback);
+    const auto snapshot = snapshot_value->snapshot;
+    callbacks.canonicalize_recovery = [snapshot](StereoFrame& target) {
+      for (auto& observation : target.observations)
+        observation.point = snapshot->CanonicalPoint(observation.point);
+    };
+    FrameTrackingOutput tracked;
+    try {
+      tracked = tracker.Process(
+          {id, reader.timestamps()[id], images, previous, &stereo_flow},
+          snapshot, callbacks, telemetry);
+    } catch (...) {
+      StereoFrame failed;
+      failed.id = id;
+      failed.timestamp = reader.timestamps()[id];
+      stamp(failed);
+      auto result = DescribeTrackingWithPointLookup(
+          failed, {}, [&](int point) { return snapshot->Point(point); },
+          *factory, false, id == 0, "Tracking process failed");
+      result.source_token = snapshot->token();
+      result.map_version = snapshot->token().revision;
+      result.geometry_generation = snapshot->token().geometry_generation;
+      result.reference_timestamp = snapshot->token().reference_timestamp;
+      if (diagnostics_log) diagnostics_log->Record(result);
+      write_budget(result);
+      if (hooks.tracking) hooks.tracking(result);
+      throw;
+    }
+    if (id > 0) {
+      if (diagnostics_log) diagnostics_log->Record(tracked.tracking);
+      write_budget(tracked.tracking);
+      if (hooks.tracking) hooks.tracking(tracked.tracking);
+    }
+    if (tracked.failure != FrameTrackingFailure::kNone) {
+      if (!config.long_term_fallback_input.empty()) {
+        std::vector<StereoFrame> frames_copy;
+        ReadMapMessage request;
+        request.frames = true;
+        frames_copy = read_map(std::move(request)).frames;
+        auto rows = CaptureTrajectoryPoseRows(frames_copy);
+        FallbackToLongTerm(reader, output, config, hooks, geometry, noise,
+                           factory, session, tracker.optimizer(),
+                           std::move(rows), id, count);
+        return;
+      }
+      if (tracked.failure == FrameTrackingFailure::kTrackingAndRecovery) {
+        std::vector<StereoFrame> frames_copy;
+        ReadMapMessage request;
+        request.frames = true;
+        frames_copy = read_map(std::move(request)).frames;
+        WriteTrajectoryFiles(output, "progress.csv", "progress.tum",
+                             frames_copy, reader.rectification());
+      }
+      throw std::runtime_error(tracked.error);
+    }
+    local_map_observations += tracked.local_map_observations;
+    auto diagnostics = std::move(tracked.diagnostics);
+    auto decision = PrepareFrameCommit(
+        *snapshot, snapshot_value->last_keyframe, snapshot_value->resources,
+        keyframe_policy, frontend, stereo_flow, tracked.tracking, config,
+        telemetry, callbacks.deadline);
+    BundleSubmitMetrics commit_feedback;
+    CommitFrameMessage message;
+    message.keyframe = std::move(decision.keyframe);
+    message.ordinary = std::move(decision.ordinary);
+    message.source = decision.source;
+    message.fallback_eligible = decision.fallback_eligible;
+    message.capture_points =
+        bool(support_log) || tracked.tracking.frame.id == 0;
+    message.after_admission = [&] {
+      if (hooks.cancel_checkpoint) hooks.cancel_checkpoint();
+    };
+    message.on_feedback = [&](const BundleSubmitMetrics& metrics) {
+      commit_feedback = metrics;
+    };
+    message.after_commit = [&](LocalMappingBackend& backend) {
+      auto context = make_updates(backend);
+      mapping_worker.RunCommittedFrame(context, images);
+      RefreshBackendLoad(context, id, "after_update");
+    };
+    const auto commit_started = FrameClock::now();
+    if (mapping_worker.Submit(std::move(message)) !=
+        LocalMappingSubmit::kAccepted)
+      throw std::runtime_error("Local mapping commit transaction was rejected");
+    const auto commit_result = mapping_worker.WaitResult();
+    const double commit_wait_ms = elapsed_ms(commit_started);
+    if (commit_result &&
+        std::holds_alternative<CancelledResult>(*commit_result))
+      throw Cancelled{};
+    if (!commit_result)
+      throw std::runtime_error("Local mapping commit transaction failed");
+    if (const auto* failure = std::get_if<FailureResult>(&*commit_result)) {
+      try {
+        failure->Rethrow();
+      } catch (const InsufficientKeyframeSupport& error) {
+        if (id == 0) {
+          auto lost = tracked.tracking;
+          lost.state = TrackingState::kLost;
+          lost.reason = error.what();
+          mapping_hooks.tracking(lost);
+        }
+        throw;
+      }
+    }
+    auto result = std::get<CommitResult>(std::move(*commit_result));
+    diagnostics.correction = result.correction;
+    if (commit_feedback.applied_previous)
+      telemetry.AddBundle(commit_feedback.timing);
+    telemetry.RecordLocalBundle(id, "before_commit", commit_feedback);
+    tracked.tracking.source_token = result.token;
+    tracked.tracking.map_version = result.token.revision;
+    tracked.tracking.geometry_generation = result.token.geometry_generation;
+    tracked.tracking.reference_timestamp = result.token.reference_timestamp;
+    if (result.committed.id == 0) {
+      if (result.points.size() <=
+          static_cast<size_t>(result.committed.observations.empty() ? 0 : 0))
+        throw std::runtime_error("Missing points for initialization result");
+      auto described = DescribeTrackingWithPointLookup(
+          result.committed, CaptureTrackingCohort(result.committed),
+          [&](int point) { return result.points.at(point).position; }, *factory,
+          true, true, {});
+      described.source_token = result.token;
+      described.map_version = result.token.revision;
+      described.geometry_generation = result.token.geometry_generation;
+      described.reference_timestamp = result.token.reference_timestamp;
+      described.work = tracked.tracking.work;
+      if (mapping_hooks.tracking) mapping_hooks.tracking(described);
+      diagnostics.tracking_state = described.state;
+      diagnostics.tracking_quality = described.quality;
+      diagnostics.tracking_reason = described.reason;
+      tracked.tracking = std::move(described);
+    }
+    if (support_log) {
+      const auto has = [&](KeyframeReason reason) {
+        return (decision.demand.reasons & static_cast<uint32_t>(reason)) != 0;
+      };
+      support_log->Record(
+          result.committed, result.points, decision.pre_add_count, decision.gap,
+          has(KeyframeReason::kFrameGap), has(KeyframeReason::kLowSupport),
+          has(KeyframeReason::kNearSupply));
+    }
+    std::vector<int> keyframes;
+    const bool need_full =
+        bool(hooks.frame) || id % 100 == 0 || id + 1 == count;
+    std::vector<StereoFrame> frames_copy;
+    std::vector<Landmark> points_copy;
+    double history_wait_ms = 0.0;
+    if (need_full) {
+      const auto history_started = FrameClock::now();
+      ReadMapMessage summary_request;
+      summary_request.frames = true;
+      summary_request.points = summary_request.keyframes = bool(hooks.frame);
+      summary_request.landmark_display = bool(hooks.landmark_display);
+      auto summary = read_map(std::move(summary_request));
+      frames_copy = std::move(summary.frames);
+      points_copy = std::move(summary.points);
+      keyframes = std::move(summary.keyframes);
+      if (hooks.landmark_display)
+        hooks.landmark_display(std::move(summary.landmark_display));
+      history_wait_ms = elapsed_ms(history_started);
+    }
+    diagnostics.new_points =
+        static_cast<int>(result.point_count - result.point_count_before);
+    diagnostics.online_pose = std::move(result.online_pose);
+    measure(Stage::kHooksOutput, [&] {
+      if (online_log)
+        online_log->Append(result.frame, result.published_row,
+                           result.odometry_pose,
+                           diagnostics.online_pose.value());
+      diagnostics.milliseconds =
+          std::chrono::duration<double, std::milli>(
+              std::chrono::steady_clock::now() - frame_started)
+              .count();
+      if (hooks.frame) {
+        diagnostics.backend =
+            RuntimeBackendDiagnostics{snapshot_wait_ms, commit_wait_ms,
+                                      snapshot_value->resources.optimization};
+        hooks.frame(images, frames_copy, points_copy, keyframes, diagnostics);
+      }
+    });
+    cycle_stats += tracked.cycle_statistics;
+    previous = images;
+    if (id % 100 == 0 || id + 1 == count) {
+      std::cout << "Frame " << id << '/' << count << ", tracks "
+                << result.published_row.observations << ", keyframes "
+                << result.keyframe_count << ", points " << result.point_count
+                << std::endl;
+      WriteTrajectoryFiles(output, "progress.csv", "progress.tum", frames_copy,
+                           reader.rectification());
+    }
+    telemetry.FlushBackendLoad();
+    const double frontend_total_ms =
+        std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - frame_started)
+            .count();
+    telemetry.WriteFrame(id, frontend_total_ms);
+    if (waits.is_open()) {
+      waits << id << ',' << boundary_wait_ms << ',' << snapshot_wait_ms << ','
+            << commit_wait_ms << ',' << history_wait_ms << '\n';
+      if (!waits) throw std::runtime_error("Cannot write frontend wait sample");
+    }
+    frontend_finished_ms = std::chrono::duration<double, std::milli>(
+                               std::chrono::steady_clock::now() - started)
+                               .count();
+    if (mapping_worker.Submit(AsyncFrameMessage{id, frontend_total_ms}) !=
+        LocalMappingSubmit::kAccepted)
+      throw std::runtime_error("Async frame metrics were rejected");
+    const auto metrics_result = mapping_worker.WaitResult();
+    if (!metrics_result) throw std::runtime_error("Async frame metrics failed");
+    if (std::holds_alternative<CancelledResult>(*metrics_result))
+      throw Cancelled{};
+    if (const auto* failure = std::get_if<FailureResult>(&*metrics_result))
+      failure->Rethrow();
+    if (!std::holds_alternative<RunResult>(*metrics_result))
+      throw std::logic_error("Unexpected async frame metrics result");
+  }
+  if (waits.is_open()) {
+    waits.close();
+    if (!waits) throw std::runtime_error("Cannot finish frontend wait profile");
+  }
+  image_input.Stop();
+  image_input_log.Finish();
+  const AsyncLoopSession::EventHandler finish_event_handler =
+      [&hooks](const LoopEvent& event) {
+        if (hooks.loop) hooks.loop(event);
+      };
+  mapping_worker.Run([&](LocalMappingBackend& backend) {
+    FinishEurocPipeline({dataset,
+                         output,
+                         config,
+                         hooks,
+                         reader,
+                         optimizer,
+                         backend,
+                         relocalizer,
+                         &mapping_worker.local_ba(),
+                         mapping_worker.keyframe_lifecycle_statistics(),
+                         mapping_worker.async_session(),
+                         online_log.get(),
+                         telemetry,
+                         started,
+                         frontend_finished_ms,
+                         count,
+                         local_map_observations,
+                         cycle_stats,
+                         finish_event_handler,
+                         geometry,
+                         session,
+                         noise,
+                         diagnostics_log.get()});
+  });
+}
+}  // namespace keyframe

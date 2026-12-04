@@ -1,0 +1,207 @@
+#include "extras/vslam_keyframe_localization/runtime_metrics.h"
+
+#include <Eigen/SVD>
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <iterator>
+#include <sstream>
+#include <stdexcept>
+
+namespace keyframe {
+namespace {
+constexpr int64_t kRpeIntervalNs = kRuntimeRpeIntervalSeconds * 1000000000LL;
+constexpr int64_t kTimestampToleranceNs = 1000000;
+
+std::vector<std::pair<int64_t, int64_t>> ReadCoverage(
+    const std::filesystem::path& file) {
+  std::ifstream stream(file);
+  std::string line;
+  if (!std::getline(stream, line)) return {};
+  if (!line.empty() && line.back() == '\r') line.pop_back();
+  if (line != "start_ns,end_ns") return {};
+  std::vector<std::pair<int64_t, int64_t>> ranges;
+  while (std::getline(stream, line)) {
+    if (line.empty()) continue;
+    std::istringstream row(line);
+    int64_t start, end;
+    char separator;
+    if (!(row >> start >> separator >> end) || separator != ',' ||
+        start > end || (!ranges.empty() && start <= ranges.back().second))
+      return {};
+    ranges.emplace_back(start, end);
+  }
+  return ranges;
+}
+}  // namespace
+RuntimeEvaluator::RuntimeEvaluator(const std::filesystem::path& dataset) {
+  const auto file = dataset / "state_groundtruth_estimate0/data.csv";
+  if (!std::filesystem::exists(file)) {
+    status_ = "未找到参考真值；精度指标 N/A";
+    return;
+  }
+  try {
+    std::ifstream calibration(dataset / "cam0/sensor.yaml");
+    const std::string text((std::istreambuf_iterator<char>(calibration)), {});
+    const auto key = text.find("T_BS:");
+    const auto begin = text.find('[', key), end = text.find(']', begin);
+    if (key == std::string::npos || end == std::string::npos)
+      throw std::runtime_error("缺少 T_BS 标定");
+    auto array = text.substr(begin + 1, end - begin - 1);
+    std::replace(array.begin(), array.end(), ',', ' ');
+    std::istringstream values(array);
+    Eigen::Matrix4d transform;
+    for (int r = 0; r < 4; ++r)
+      for (int c = 0; c < 4; ++c)
+        if (!(values >> transform(r, c)))
+          throw std::runtime_error("T_BS 格式错误");
+    body_rotation_ = transform.topLeftCorner<3, 3>();
+    body_translation_ = transform.topRightCorner<3, 1>();
+    std::ifstream stream(file);
+    for (std::string line; std::getline(stream, line);) {
+      if (line.empty() || line[0] == '#') continue;
+      std::replace(line.begin(), line.end(), ',', ' ');
+      std::istringstream row(line);
+      TruthPose pose;
+      double w, x, y, z;
+      if (!(row >> pose.timestamp >> pose.position.x() >> pose.position.y() >>
+            pose.position.z() >> w >> x >> y >> z))
+        throw std::runtime_error("真值行格式错误");
+      pose.rotation = Eigen::Quaterniond(w, x, y, z);
+      if (!pose.position.allFinite() || !pose.rotation.coeffs().allFinite() ||
+          std::abs(pose.rotation.norm() - 1) > 1e-4 ||
+          (!truth_.empty() && pose.timestamp <= truth_.back().timestamp))
+        throw std::runtime_error("真值非有限、四元数无效或时间戳非递增");
+      pose.rotation.normalize();
+      truth_.push_back(pose);
+    }
+    if (truth_.size() < 2) throw std::runtime_error("真值不足两帧");
+    const auto coverage = file.parent_path() / "coverage.csv";
+    if (std::filesystem::exists(coverage)) coverage_ = ReadCoverage(coverage);
+    status_ = "参考仅用于评价；无尺度拟合";
+  } catch (const std::exception& error) {
+    truth_.clear();
+    status_ = std::string("真值不可用：") + error.what();
+  }
+}
+std::optional<RuntimeEvaluator::TruthPose> RuntimeEvaluator::Interpolate(
+    int64_t timestamp) const {
+  if (truth_.empty() || timestamp < truth_.front().timestamp ||
+      timestamp > truth_.back().timestamp)
+    return std::nullopt;
+  auto b = std::lower_bound(
+      truth_.begin(), truth_.end(), timestamp,
+      [](const TruthPose& p, int64_t t) { return p.timestamp < t; });
+  TruthPose result = *b;
+  if (b->timestamp != timestamp) {
+    const auto a = b - 1;
+    const double fraction =
+        double(timestamp - a->timestamp) / (b->timestamp - a->timestamp);
+    result.position = a->position + fraction * (b->position - a->position);
+    result.rotation = a->rotation.slerp(fraction, b->rotation);
+  }
+  result.timestamp = timestamp;
+  result.position += result.rotation * body_translation_;
+  result.rotation = result.rotation * Eigen::Quaterniond(body_rotation_);
+  return result;
+}
+RuntimeMetrics RuntimeEvaluator::Evaluate(
+    const std::vector<RuntimePose>& estimates,
+    bool restrict_to_reference_segments) const {
+  RuntimeMetrics result;
+  result.truth_status = status_;
+  std::vector<RuntimePose> selected;
+  std::vector<TruthPose> truth;
+  const auto* coverage =
+      restrict_to_reference_segments && coverage_ ? &*coverage_ : nullptr;
+  std::vector<size_t> segments;
+  size_t segment = 0;
+  for (const auto& pose : estimates) {
+    if (coverage) {
+      while (segment < coverage->size() &&
+             pose.timestamp > (*coverage)[segment].second)
+        ++segment;
+      if (segment == coverage->size()) break;
+      if (pose.timestamp < (*coverage)[segment].first) continue;
+    }
+    const auto match = Interpolate(pose.timestamp);
+    if (match) {
+      selected.push_back(pose);
+      truth.push_back(*match);
+      if (coverage) segments.push_back(segment);
+    }
+  }
+  result.covered = static_cast<int>(truth.size());
+  double translation_squared = 0, rotation_squared = 0;
+  for (size_t i = 0; i < selected.size(); ++i) {
+    const auto target = selected[i].timestamp + kRpeIntervalNs;
+    auto end = std::lower_bound(
+        selected.begin(), selected.end(), target,
+        [](const RuntimePose& p, int64_t t) { return p.timestamp < t; });
+    if (end == selected.end()) --end;
+    if (end != selected.begin() && std::abs((end - 1)->timestamp - target) <
+                                       std::abs(end->timestamp - target))
+      --end;
+    const auto j = static_cast<size_t>(end - selected.begin());
+    if (coverage && segments[i] != segments[j]) continue;
+    if (j <= i || std::abs(end->timestamp - target) > kTimestampToleranceNs)
+      continue;
+    const Matrix3 ra = selected[i].pose.rotation.transpose();
+    const Matrix3 rb = selected[j].pose.rotation.transpose();
+    const Matrix3 ga = truth[i].rotation.toRotationMatrix();
+    const Matrix3 gb = truth[j].rotation.toRotationMatrix();
+    const Vector3 de = ra.transpose() *
+                       (selected[j].pose.Center() - selected[i].pose.Center());
+    const Vector3 dg = ga.transpose() * (truth[j].position - truth[i].position);
+    const double t = (de - dg).norm() * 100;
+    const double r = Eigen::AngleAxisd((ga.transpose() * gb).transpose() *
+                                       (ra.transpose() * rb))
+                         .angle() *
+                     180 / std::acos(-1.0);
+    const double seconds =
+        (selected[j].timestamp - estimates.front().timestamp) * 1e-9;
+    result.translation_errors.push_back({seconds, t});
+    result.rotation_errors.push_back({seconds, r});
+    translation_squared += t * t;
+    rotation_squared += r * r;
+    const double count = static_cast<double>(result.translation_errors.size());
+    result.translation_rmse.push_back(
+        {seconds, std::sqrt(translation_squared / count)});
+    result.rotation_rmse.push_back(
+        {seconds, std::sqrt(rotation_squared / count)});
+  }
+  result.pairs = static_cast<int>(result.translation_errors.size());
+  if (result.pairs) {
+    result.translation_cm = std::sqrt(translation_squared / result.pairs);
+    result.rotation_deg = std::sqrt(rotation_squared / result.pairs);
+  }
+  if (truth.size() < 3) return result;
+  Vector3 em = Vector3::Zero(), gm = Vector3::Zero();
+  for (size_t i = 0; i < truth.size(); ++i) {
+    em += selected[i].pose.Center();
+    gm += truth[i].position;
+  }
+  em /= truth.size();
+  gm /= truth.size();
+  Matrix3 covariance = Matrix3::Zero();
+  for (size_t i = 0; i < truth.size(); ++i)
+    covariance +=
+        (selected[i].pose.Center() - em) * (truth[i].position - gm).transpose();
+  const Eigen::JacobiSVD<Matrix3> svd(
+      covariance, Eigen::ComputeFullU | Eigen::ComputeFullV);
+  Matrix3 sign = Matrix3::Identity();
+  sign(2, 2) = (svd.matrixU() * svd.matrixV().transpose()).determinant();
+  const Matrix3 alignment = svd.matrixV() * sign * svd.matrixU().transpose();
+  double ate_squared = 0;
+  for (size_t i = 0; i < truth.size(); ++i) {
+    ate_squared += (alignment * (selected[i].pose.Center() - em) -
+                    (truth[i].position - gm))
+                       .squaredNorm();
+    result.truth.push_back(alignment.transpose() * (truth[i].position - gm) +
+                           em);
+  }
+  result.ate_cm = std::sqrt(ate_squared / truth.size()) * 100;
+  result.ate_valid = true;
+  return result;
+}
+}  // namespace keyframe

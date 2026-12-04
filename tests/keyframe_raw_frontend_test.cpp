@@ -1,0 +1,249 @@
+#include <cmath>
+#include <iostream>
+#include <limits>
+#include <opencv2/imgproc.hpp>
+#include <stdexcept>
+#include <vector>
+
+#include "extras/vslam_keyframe_localization/stereo_keyframe.h"
+#include "extras/vslam_keyframe_localization/stereo_model_context.h"
+#include "extras/vslam_keyframe_localization/stereo_patch_geometry.h"
+#include "extras/vslam_keyframe_localization/stereo_photometric.h"
+#include "extras/vslam_keyframe_localization/stereo_triangulation.h"
+
+namespace {
+using keyframe::Camera;
+using keyframe::Landmark;
+using keyframe::Observation;
+using keyframe::StereoFrame;
+using keyframe::StereoFrontend;
+using keyframe::StereoImages;
+using keyframe::StereoKeyframeInserter;
+using keyframe::Vector3;
+
+void Check(bool condition, const char* message) {
+  if (!condition) throw std::runtime_error(message);
+}
+
+void ModelGeometry() {
+  using namespace keyframe;
+  for (auto type : {CameraProjection::kPinhole, CameraProjection::kRadTan,
+                    CameraProjection::kKannalaBrandt4}) {
+    CameraCalibration calibration{
+        type,
+        640,
+        480,
+        {350, 350, 320, 240},
+        type == CameraProjection::kPinhole
+            ? std::vector<double>{}
+            : std::vector<double>{.01, -.001, .0002, -.0001}};
+    Eigen::Matrix4d left = Eigen::Matrix4d::Identity(), right = left;
+    right(0, 3) = .1;
+    right(1, 3) = .05;
+    auto context = std::make_shared<StereoModelContext>(
+        calibration, calibration, left, right);
+    Vector3 truth(.2, .1, 2.0);
+    Eigen::Vector2d l, r;
+    Check(context->rig().ProjectLeft(truth, l) &&
+              context->rig().ProjectRight(truth, r),
+          "fixture projection failed");
+    Observation obs{0,
+                    {static_cast<float>(l.x()), static_cast<float>(l.y())},
+                    static_cast<float>(r.x()),
+                    static_cast<float>(r.y())};
+    Check(std::abs(l.y() - r.y()) > 1, "fixture needs vertical disparity");
+    Check(StereoKeyframeInserter(context->nominalCamera(), context)
+                  .CountNear({obs}) == 1,
+          "model physical range must count as near");
+    cv::Mat image(480, 640, CV_8U), target;
+    cv::RNG rng(128);
+    rng.fill(image, cv::RNG::UNIFORM, 0, 256);
+    cv::GaussianBlur(image, image, {3, 3}, .7);
+    const cv::Mat warp =
+        (cv::Mat_<double>(2, 3) << 1, 0, r.x() - l.x(), 0, 1, r.y() - l.y());
+    cv::warpAffine(image, target, warp, image.size());
+    cv::Point2f refined(static_cast<float>(r.x() + .25),
+                        static_cast<float>(r.y() - .25));
+    Check(StereoPhotometricRefiner().Refine({image, target}, obs.pixel, refined,
+                                            true) &&
+              cv::norm(refined - cv::Point2f(r.x(), r.y())) < .3,
+          "nonhorizontal photometric refinement failed");
+    std::vector<Observation> matches{obs};
+    StereoFrontend(Camera{}, false, nullptr, context)
+        .MatchStereo({image, target}, matches);
+    Check(matches[0].right >= 0 && std::abs(matches[0].right_y - r.y()) < .5,
+          "nonhorizontal model matching failed");
+    Vector3 recovered;
+    Check(context->rig().Triangulate({matches[0].pixel.x, matches[0].pixel.y},
+                                     {matches[0].right, matches[0].right_y}, .3,
+                                     65, recovered) &&
+              (recovered - truth).norm() < .1,
+          "metric triangulation failed");
+  }
+}
+
+void ModelFeatureAddition() {
+  using namespace keyframe;
+  for (auto type : {CameraProjection::kPinhole, CameraProjection::kRadTan,
+                    CameraProjection::kKannalaBrandt4}) {
+    CameraCalibration calibration{
+        type,
+        640,
+        480,
+        {350, 350, 320, 240},
+        type == CameraProjection::kPinhole
+            ? std::vector<double>{}
+            : std::vector<double>{.01, -.001, .0002, -.0001}};
+    Eigen::Matrix4d left_pose = Eigen::Matrix4d::Identity(),
+                    right_pose = left_pose;
+    right_pose(0, 3) = .1;
+    right_pose(1, 3) = .05;
+    auto context = std::make_shared<StereoModelContext>(
+        calibration, calibration, left_pose, right_pose);
+    StereoImages images{cv::Mat::zeros(480, 640, CV_8U),
+                        cv::Mat::zeros(480, 640, CV_8U)};
+    cv::RNG rng(713);
+    for (int y = -2; y <= 2; ++y)
+      for (int x = -3; x <= 3; ++x) {
+        Vector3 point(.35 * x, .35 * y, 2.5);
+        Eigen::Vector2d left, right;
+        Check(context->rig().ProjectLeft(point, left) &&
+                  context->rig().ProjectRight(point, right),
+              "patch projection failed");
+        cv::Mat patch(17, 17, CV_8U);
+        rng.fill(patch, cv::RNG::UNIFORM, 25, 230);
+        cv::GaussianBlur(patch, patch, {3, 3}, .6);
+        const cv::Point lp(cvRound(left.x()), cvRound(left.y()));
+        const cv::Point rp(cvRound(right.x()), cvRound(right.y()));
+        patch.copyTo(images.left(cv::Rect(lp.x - 8, lp.y - 8, 17, 17)));
+        patch.copyTo(images.right(cv::Rect(rp.x - 8, rp.y - 8, 17, 17)));
+      }
+    StereoFrame frame;
+    const auto seeds =
+        StereoFrontend(Camera{}, type == CameraProjection::kPinhole, nullptr,
+                       context)
+            .PrepareSeeds(images, frame, 150);
+    Check(
+        seeds.size() >= 15 && frame.observations.empty(),
+        "raw stereo seed preparation lost synthetic patches or changed frame");
+    size_t correct = 0;
+    for (const auto& seed : seeds) {
+      const auto& observation = seed.measurement;
+      Check(observation.point == -1 && !observation.binding &&
+                std::abs(observation.pixel.y - observation.right_y) > 1,
+            "seed must remain local and retain nonhorizontal correspondence");
+      if (std::abs(seed.position.z() - 2.5) < .6) ++correct;
+    }
+    Check(correct * 5 >= seeds.size() * 4,
+          "prepared seeds must recover metric scene scale");
+  }
+}
+
+void ContextOverridesInvalidNominal() {
+  using namespace keyframe;
+  CameraCalibration c{
+      CameraProjection::kPinhole, 640, 480, {350, 350, 320, 240}, {}};
+  Eigen::Matrix4d a = Eigen::Matrix4d::Identity(), b = a;
+  b(0, 3) = .1;
+  b(1, 3) = .05;
+  auto context = std::make_shared<StereoModelContext>(c, c, a, b);
+  Eigen::Vector2d l, r;
+  Check(context->rig().ProjectLeft(Vector3(.1, .1, 2), l) &&
+            context->rig().ProjectRight(Vector3(.1, .1, 2), r),
+        "fixture projection failed");
+  Observation o{0,
+                {static_cast<float>(l.x()), static_cast<float>(l.y())},
+                static_cast<float>(r.x()),
+                static_cast<float>(r.y())};
+  Check(StereoKeyframeInserter(Camera{}, context).CountNear({o}) == 1,
+        "valid rig must override invalid nominal camera");
+}
+void InvalidLeftPixelsAreExcluded() {
+  using namespace keyframe;
+  CameraCalibration c{CameraProjection::kRadTan,
+                      640,
+                      480,
+                      {100, 100, 320, 240},
+                      {-.1, 0, 0, 0}};
+  Eigen::Matrix4d a = Eigen::Matrix4d::Identity(), b = a;
+  b(0, 3) = .1;
+  b(1, 3) = .05;
+  auto context = std::make_shared<StereoModelContext>(c, c, a, b);
+  Vector3 invalid_ray;
+  Check(!context->rig().UnprojectLeft({20, 20}, invalid_ray),
+        "fixture must contain a model-invalid left pixel");
+  cv::Mat left(480, 640, CV_8U), right;
+  cv::RNG rng(71);
+  rng.fill(left, cv::RNG::UNIFORM, 0, 256);
+  cv::GaussianBlur(left, left, {3, 3}, .7);
+  const cv::Mat warp = (cv::Mat_<double>(2, 3) << 1, 0, -5, 0, 1, -2.5);
+  cv::warpAffine(left, right, warp, left.size());
+  const float nan = std::numeric_limits<float>::quiet_NaN();
+  std::vector<Observation> observations{{10, {nan, 240}, 315, 237.5},
+                                        {11, {20, 20}, 15, 17.5},
+                                        {12, {320, 240}, 315, 237.5}};
+  StereoFrontend(context->nominalCamera(), false, nullptr, context)
+      .MatchStereo({left, right}, observations);
+  Check(observations.size() == 3 && observations[0].point == 10 &&
+            observations[1].point == 11 && observations[2].point == 12,
+        "invalid pixels must retain IDs");
+  Check(observations[0].right < 0 && observations[0].right_y < 0 &&
+            observations[1].right < 0 && observations[1].right_y < 0 &&
+            observations[2].right >= 0,
+        "invalid left pixels must be excluded without losing valid matches");
+}
+
+void RearBearingGeometry() {
+  using namespace keyframe;
+  CameraCalibration c{CameraProjection::kKannalaBrandt4,
+                      640,
+                      480,
+                      {100, 100, 320, 240},
+                      {0, 0, 0, 0}};
+  Eigen::Matrix4d a = Eigen::Matrix4d::Identity(), b = a;
+  b.topLeftCorner<3, 3>() =
+      Eigen::AngleAxisd(.01, Vector3::UnitY()).toRotationMatrix();
+  b(0, 3) = .1;
+  b(1, 3) = .04;
+  auto context = std::make_shared<StereoModelContext>(c, c, a, b);
+  const Vector3 point(2, .1, -.2);
+  Eigen::Vector2d left, right, warped;
+  Check(context->rig().ProjectLeft(point, left) &&
+            context->rig().ProjectRight(point, right),
+        "rear pixel projection");
+  Check(WarpHostPixel(*context, CameraPose{}, point, left, warped) &&
+            (warped - left).norm() < 1e-8,
+        "raw anchor tangent plane must accept rear bearings");
+  cv::Mat image(480, 640, CV_8U), target;
+  cv::RNG rng(840);
+  rng.fill(image, cv::RNG::UNIFORM, 0, 256);
+  cv::GaussianBlur(image, image, {3, 3}, .7);
+  cv::Mat warp = (cv::Mat_<double>(2, 3) << 1, 0, right.x() - left.x(), 0, 1,
+                  right.y() - left.y());
+  cv::warpAffine(image, target, warp, image.size());
+  std::vector<Observation> obs{
+      {0,
+       {static_cast<float>(left.x()), static_cast<float>(left.y())},
+       static_cast<float>(right.x()),
+       static_cast<float>(right.y())}};
+  StereoFrontend(Camera{}, false, nullptr, context)
+      .MatchStereo({image, target}, obs);
+  Check(obs[0].right >= 0 &&
+            StereoKeyframeInserter(Camera{}, context).CountNear(obs) == 1,
+        "rear ray raw matching/range must not use positive z gate");
+}
+
+}  // namespace
+int main() {
+  try {
+    RearBearingGeometry();
+    ModelGeometry();
+    ModelFeatureAddition();
+    ContextOverridesInvalidNominal();
+    InvalidLeftPixelsAreExcluded();
+    return 0;
+  } catch (const std::exception& e) {
+    std::cerr << e.what() << "\n";
+    return 1;
+  }
+}

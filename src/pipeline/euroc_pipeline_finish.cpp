@@ -1,0 +1,225 @@
+#include "extras/vslam_keyframe_localization/euroc_pipeline_finish.h"
+
+#include <chrono>
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
+
+#include "extras/vslam_keyframe_localization/aliases.h"
+#include "extras/vslam_keyframe_localization/euroc_pipeline_updates.h"
+#include "extras/vslam_keyframe_localization/final_loop_refinement.h"
+#include "extras/vslam_keyframe_localization/imu.h"
+#include "extras/vslam_keyframe_localization/landmark_quality_report.h"
+#include "extras/vslam_keyframe_localization/local_ba_controller.h"
+#include "extras/vslam_keyframe_localization/long_term_map.h"
+#include "extras/vslam_keyframe_localization/map_export.h"
+#include "extras/vslam_keyframe_localization/runtime_data.h"
+#include "extras/vslam_keyframe_localization/stereo_archive.h"
+#include "extras/vslam_keyframe_localization/stereo_direct.h"
+#include "extras/vslam_keyframe_localization/stereo_factor_factory.h"
+#include "extras/vslam_keyframe_localization/trajectory_output.h"
+
+namespace keyframe {
+namespace {
+using Clock = std::chrono::steady_clock;
+
+bool FinishOwnedMap(const EurocPipelineFinishContext& c,
+                    LocalMapWriteView writable,
+                    const LandmarkOriginSnapshot& origins,
+                    const std::shared_ptr<const AliasRevision>& local_aliases,
+                    double async_drain_ms, bool final_loop_committed) {
+  bool changed = false;
+  double ordinary_refine_ms = 0;
+  auto& dataset = c.dataset;
+  auto& output = c.output;
+  auto& config = c.config;
+  auto& hooks = c.hooks;
+  auto& reader = c.reader;
+  auto& optimizer = c.optimizer;
+  auto& frames = writable.frames;
+  auto& points = writable.points;
+  auto& keyframes = writable.keyframes;
+  auto& relocalizer = c.relocalizer;
+  auto& async_session = c.async_session;
+  auto& telemetry = c.telemetry;
+  auto& started = c.started;
+  auto& count = c.count;
+  auto& local_map_observations = c.local_map_observations;
+  auto& cycle_stats = c.cycle_stats;
+  auto& geometry = c.geometry;
+  auto& session = c.session;
+  ObservationPublisher publisher(session, geometry, c.noise);
+  for (auto& published : frames) publisher.Stamp(published);
+  const auto capture_stage = [&](const std::string& stage) {
+    if (c.diagnostics)
+      c.diagnostics->CaptureStage(stage, true, frames, points, session,
+                                  *geometry, *c.noise);
+  };
+  if (config.photometric_bundle) {
+    if (hooks.stage) hooks.stage("photometric_ba", 0, config.global_iterations);
+    changed |= PhotometricBundle(reader.camera())
+                   .Optimize(
+                       frames, points, keyframes,
+                       [&](int id) { return reader.Read(id); },
+                       config.global_iterations, hooks.optimization_checkpoint);
+    capture_stage("post_photometric");
+    std::cout << "Refining ordinary frames against final map" << std::endl;
+    const auto refine_started = Clock::now();
+    for (auto& frame : frames) {
+      if (hooks.stage) hooks.stage("refining", frame.id, count);
+      if (hooks.optimization_checkpoint) hooks.optimization_checkpoint();
+      if (frame.keyframe) continue;
+      const auto previous_pose = frame.pose;
+      const auto previous_observations = frame.observations.size();
+      frame.pose = Compose(frame.from_anchor, frames[frame.anchor].pose);
+      if (!optimizer.Track(frame, points)) {
+        throw std::runtime_error("Final pose refinement failed at " +
+                                 std::to_string(frame.id));
+      }
+      changed |= frame.pose.rotation != previous_pose.rotation ||
+                 frame.pose.translation != previous_pose.translation ||
+                 frame.observations.size() != previous_observations;
+    }
+    ordinary_refine_ms =
+        std::chrono::duration<double, std::milli>(Clock::now() - refine_started)
+            .count();
+    capture_stage("post_refine");
+  }
+  if (async_session && config.photometric_bundle)
+    changed |= SynchronizePointAliases(writable, async_session->fusion());
+  if (config.save_map) {
+    SaveStereoArchive(output / "visual_map.bin", frames, points);
+    const auto long_term =
+        BuildMapBundle(reader.camera(), reader.rectification(), frames, points,
+                       keyframes, relocalizer, ResolveMapVocabularyPath(config),
+                       geometry, !async_session, local_aliases, c.session);
+    LongTermMapWriter::Save(output / "long_term_map.bin", c.session, *long_term,
+                            c.noise ? c.noise->version() : std::string{});
+  } else if (config.save_long_term_map) {
+    const auto long_term =
+        BuildLongTermMapBundle(reader.camera(), reader.rectification(), frames,
+                               points, relocalizer, geometry, c.session);
+    LongTermMapWriter::Save(output / "long_term_map.bin", c.session, long_term,
+                            c.noise ? c.noise->version() : std::string{});
+  }
+  if (config.inertial_adjustment) {
+    if (hooks.stage)
+      hooks.stage("inertial_ba", 0,
+                  config.global_iterations * config.inertial_rounds);
+    changed |= OptimizeStereoInertial(reader, dataset, output, frames, points,
+                                      config, hooks.optimization_checkpoint);
+    capture_stage("post_inertial");
+  }
+  if (hooks.map_ready) {
+    hooks.map_ready(BuildMapBundle(reader.camera(), reader.rectification(),
+                                   frames, points, keyframes, relocalizer,
+                                   ResolveMapVocabularyPath(config), geometry,
+                                   !async_session, local_aliases, c.session));
+  }
+  if (hooks.cancel_checkpoint) hooks.cancel_checkpoint();
+  WriteTrajectoryFiles(output, "trajectory.csv", "trajectory.tum", frames,
+                       reader.rectification());
+  const StereoFactorFactory quality_factory(reader.camera(), geometry, session,
+                                            c.noise);
+  const auto canonicalize = [&](int point) {
+    if (local_aliases) point = local_aliases->Canonical(point);
+    if (async_session) point = async_session->fusion().Representative(point);
+    return point;
+  };
+  if (config.landmark_quality)
+    WriteLandmarkQualityReport(
+        output, config.profile_frontend, origins, frames, points,
+        quality_factory, canonicalize, hooks.cancel_checkpoint,
+        LandmarkWindowStart(keyframes, config.ba_window));
+  const double seconds =
+      std::chrono::duration<double>(std::chrono::steady_clock::now() - started)
+          .count();
+  if (async_session)
+    async_session->FinishMetrics(async_drain_ms, seconds * 1000.0);
+  const StereoRunSummaryContext summary{
+      config,
+      reader.camera(),
+      frames.size(),
+      keyframes.size(),
+      points.size(),
+      seconds,
+      local_map_observations,
+      cycle_stats,
+      !config.map_input.empty(),
+      async_session,
+      geometry,
+      session,
+      telemetry.local_ba_statistics(),
+      c.local_ba ? c.local_ba->Statistics() : LocalBaScheduleStatistics{},
+      config.keyframe_lifecycle_evaluation,
+      c.keyframe_lifecycle,
+      c.relocalizer.ResidentBytes(),
+      ordinary_refine_ms,
+      final_loop_committed};
+  WriteStereoRunSummary(output, summary);
+  std::cout << "Completed " << frames.size() << " frames in " << seconds
+            << " seconds; " << output << std::endl;
+  return changed;
+}
+}  // namespace
+void FinishEurocPipeline(const EurocPipelineFinishContext& c) {
+  double async_drain_ms = 0;
+  if (c.async_session) {
+    const auto& checkpoint = c.hooks.optimization_checkpoint
+                                 ? c.hooks.optimization_checkpoint
+                                 : c.hooks.cancel_checkpoint;
+    async_drain_ms = c.async_session->DrainAfterSavingFrontendSnapshot(
+        c.output, c.backend, c.relocalizer, c.reader.rectification(),
+        c.frontend_finished_ms, c.async_event_handler, checkpoint);
+  }
+  // A deferred window can rebuild against the final loop-corrected geometry.
+  if (c.local_ba)
+    c.local_ba->Finish(c.backend, c.hooks.cancel_checkpoint, c.telemetry);
+  if (c.async_session)
+    c.backend.SynchronizeLandmarkAliases(c.async_session->fusion());
+  {
+    const auto base = c.backend.Read();
+    if (c.online_log) c.online_log->Finish();
+    WriteTrajectoryFiles(c.output, "progress.csv", "progress.tum", base.frames,
+                         c.reader.rectification());
+    if (c.config.save_map)
+      SaveStereoArchive(c.output / "online_map.bin", base.frames, base.points);
+    if (c.diagnostics)
+      c.diagnostics->CaptureStage("post_local_mapping", true, base.frames,
+                                  base.points, c.session, *c.geometry,
+                                  *c.noise);
+  }
+  const bool final_loop_committed = RefineFinalLoopMap(c);
+  const auto origins = c.backend.LandmarkOrigins();
+  const auto local_aliases = c.backend.LocalLandmarkAliases();
+  c.backend.ApplyLegacyUpdate(
+      "pipeline finalization", [&](LocalMapWriteView writable) {
+        return FinishOwnedMap(c, writable, origins, local_aliases,
+                              async_drain_ms, final_loop_committed);
+      });
+  // Read the finalized map after observation reconciliation.
+  const auto statistics = c.backend.ObservationStatistics();
+  const auto token = c.backend.CurrentToken();
+  std::ofstream index(c.output / "observation_index.json");
+  if (!index) throw std::runtime_error("Cannot open observation index summary");
+  index << "{\n  \"schema_version\": 1,\n  \"session\": " << token.session
+        << ",\n  \"map_revision\": " << token.revision
+        << ",\n  \"stored_frames\": " << statistics.stored_frames
+        << ",\n  \"posting_entries\": " << statistics.posting_entries
+        << ",\n  \"last_updated_frames\": " << statistics.last_updated_frames
+        << ",\n  \"last_updated_observations\": "
+        << statistics.last_updated_observations
+        << ",\n  \"total_updated_frames\": " << statistics.total_updated_frames
+        << ",\n  \"retired_landmarks\": " << c.backend.RetiredLandmarkCount()
+        << "\n}\n";
+  index.close();
+  if (!index)
+    throw std::runtime_error("Cannot write observation index summary");
+  if (c.hooks.landmark_display)
+    c.hooks.landmark_display(c.backend.SampleLandmarksForDisplay());
+  if (c.hooks.finished) {
+    const auto map = c.backend.Read();
+    c.hooks.finished(map.frames, map.points, map.keyframes);
+  }
+}
+}  // namespace keyframe

@@ -1,0 +1,676 @@
+#include <QApplication>
+#include <QCheckBox>
+#include <QImage>
+#include <QPushButton>
+#include <QWheelEvent>
+#include <chrono>
+#include <cmath>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
+
+#include "extras/vslam_keyframe_localization/runtime_metrics.h"
+#include "extras/vslam_keyframe_localization/runtime_resources.h"
+#include "extras/vslam_keyframe_localization/runtime_views.h"
+#include "keyframe_raw_runtime_fixture.h"
+
+namespace {
+using namespace keyframe;
+void Check(bool ok, const char* message) {
+  if (!ok) throw std::runtime_error(message);
+}
+void Metrics(const std::filesystem::path& directory) {
+  std::filesystem::create_directories(directory / "cam0");
+  std::filesystem::create_directories(directory /
+                                      "state_groundtruth_estimate0");
+  const Matrix3 bc = Eigen::AngleAxisd(.3, Vector3::UnitX()).toRotationMatrix();
+  const Vector3 lever(.1, .2, .05);
+  std::ofstream calibration(directory / "cam0/sensor.yaml");
+  calibration.precision(17);
+  calibration << "T_BS:\n  data: [";
+  for (int r = 0; r < 4; ++r)
+    for (int c = 0; c < 4; ++c) {
+      if (r || c) calibration << ", ";
+      calibration << (r == 3   ? (c == 3 ? 1.0 : 0.0)
+                      : c == 3 ? lever[r]
+                               : bc(r, c));
+    }
+  calibration << "]\n";
+  calibration.close();
+  std::ofstream truth(directory / "state_groundtruth_estimate0/data.csv");
+  truth.precision(17);
+  for (int i = 0; i <= 40; ++i)
+    truth << 1000000000LL + i * 100000000LL << "," << i * .1
+          << ",0,0,1,0,0,0\n";
+  truth.close();
+  RuntimeEvaluator evaluator(directory);
+  const Matrix3 alignment =
+      Eigen::AngleAxisd(.7, Vector3::UnitZ()).toRotationMatrix();
+  std::vector<RuntimePose> poses;
+  // Include interpolation queries and out-of-coverage ends. A rigid transform
+  // changes neither the RPE nor aligned ATE; the camera lever arm is nonzero.
+  for (int i = -1; i <= 81; ++i) {
+    const double t = i * .05;
+    CameraPose pose;
+    pose.rotation = (alignment * bc).transpose();
+    pose.translation =
+        -pose.rotation *
+        (alignment * (Vector3(t, 0, 0) + lever) + Vector3(3, 4, 5));
+    poses.push_back({1000000000LL + i * 50000000LL, pose, false});
+  }
+  const auto perfect = evaluator.Evaluate(poses);
+  const auto as_frames = [](const std::vector<RuntimePose>& trajectory) {
+    std::vector<StereoFrame> frames;
+    for (const auto& pose : trajectory) {
+      StereoFrame frame;
+      frame.id = static_cast<int>(frames.size());
+      frame.timestamp = pose.timestamp;
+      frame.pose = pose.pose;
+      frames.push_back(std::move(frame));
+    }
+    return frames;
+  };
+  const auto corrected = as_frames(poses);
+  Check(perfect.covered == 81 && perfect.pairs == 41,
+        "Truth range and fixed 2-second timestamp association");
+  Check(perfect.translation_cm < 1e-9 && perfect.rotation_deg < 1e-9 &&
+            perfect.ate_cm < 1e-9,
+        "Camera extrinsics, SLERP/linear interpolation, and SE3 alignment must "
+        "agree");
+  auto prefix = std::vector<RuntimePose>(poses.begin(), poses.begin() + 10);
+  Check(evaluator.Evaluate(prefix).pairs == 0,
+        "Less than two seconds must report no RPE pairs");
+  for (auto& p : poses) {
+    const double t = (p.timestamp - 1000000000LL) * 1e-9;
+    const Vector3 center = p.pose.Center() + alignment * Vector3(.03 * t, 0, 0);
+    p.pose.translation = -p.pose.rotation * center;
+  }
+  const auto drift = evaluator.Evaluate(poses);
+  Check(std::abs(drift.translation_cm - 6) < 1e-8,
+        "RPE must not fit away scale or drift");
+  Check(drift.ate_cm > 1, "ATE must use rigid alignment without scale fitting");
+  RuntimeRecorder recorder(directory);
+  recorder.RecordFinalLoopComparison(FinalLoopStatus::kCommitted,
+                                     as_frames(poses), corrected);
+  const auto comparison = recorder.Finish(corrected, {}, {});
+  const auto& errors = comparison->final_loop_comparison;
+  Check(errors.status == FinalLoopStatus::kCommitted && errors.before.ate_cm &&
+            errors.after.ate_cm &&
+            *errors.before.ate_cm > *errors.after.ate_cm &&
+            errors.before.translation_cm && errors.after.translation_cm &&
+            std::abs(*errors.before.translation_cm - 6) < 1e-8 &&
+            *errors.after.translation_cm < 1e-9 &&
+            comparison->before_refinement.size() == corrected.size(),
+        "Final loop comparison must use exactly the supplied pre/post "
+        "trajectories");
+  auto accelerating = poses;
+  for (auto& p : accelerating) {
+    const double t = (p.timestamp - 1000000000LL) * 1e-9;
+    const Vector3 center =
+        p.pose.Center() + alignment * Vector3(.01 * t * t, 0, 0);
+    p.pose.translation = -p.pose.rotation * center;
+  }
+  const auto cumulative = evaluator.Evaluate(accelerating);
+  double squared = 0;
+  Check(cumulative.translation_rmse.size() == 41,
+        "Every valid 2-second pair contributes a cumulative RMSE point");
+  for (size_t i = 0; i < cumulative.translation_rmse.size(); ++i) {
+    const double error = 10 + .2 * i;
+    squared += error * error;
+    Check(std::abs(cumulative.translation_rmse[i].value -
+                   std::sqrt(squared / (i + 1))) < 1e-8,
+          "RMSE curve must accumulate squared errors rather than average their "
+          "magnitudes");
+    Check(cumulative.translation_rmse[i].seconds ==
+              cumulative.translation_errors[i].seconds,
+          "RMSE uses the same image-time axis as pair errors");
+  }
+  Check(std::abs(cumulative.translation_rmse.back().value -
+                 cumulative.translation_cm) < 1e-12,
+        "The final cumulative RMSE point equals the reported translation RMSE");
+  for (auto& p : poses) {
+    const auto center = p.pose.Center();
+    p.pose.rotation =
+        (alignment * bc *
+         Eigen::AngleAxisd(.1 * (p.timestamp - 1000000000LL) * 1e-9,
+                           Vector3::UnitZ())
+             .toRotationMatrix())
+            .transpose();
+    p.pose.translation = -p.pose.rotation * center;
+  }
+  const auto rotated = evaluator.Evaluate(poses);
+  Check(rotated.rotation_rmse.size() == rotated.rotation_errors.size() &&
+            std::abs(rotated.rotation_rmse.back().value -
+                     rotated.rotation_deg) < 1e-12,
+        "Rotation curve endpoint equals the reported rotation RMSE");
+  Check(rotated.rotation_deg > 5, "Rotation RPE must expose orientation drift");
+  Check(RuntimeEvaluator(directory / "missing").Evaluate(poses).covered == 0,
+        "Missing truth must stay N/A");
+  const auto coverage = directory / "state_groundtruth_estimate0/coverage.csv";
+  {
+    std::ofstream ranges(coverage);
+    ranges << "start_ns,end_ns\n1000000000,1500000000\n3000000000,3500000000\n";
+  }
+  const auto segmented = RuntimeEvaluator(directory).Evaluate(poses, true);
+  Check(
+      segmented.covered == 22 && segmented.ate_valid && segmented.pairs == 0,
+      "Final loop metrics exclude uncovered times and cross-segment RPE pairs");
+  std::filesystem::remove(coverage);
+}
+RuntimePose PoseAt(double seconds, const Vector3& center,
+                   const Matrix3& rotation) {
+  const Matrix3 inverse = rotation.transpose();
+  return {
+      1400000000000000000LL + static_cast<int64_t>(std::llround(seconds * 1e9)),
+      {inverse, -inverse * center},
+      false};
+}
+void MotionSummaries() {
+  Check(!SummarizeMotion({}).pose_valid, "Empty history has no current pose");
+  const Matrix3 orientation = (Eigen::AngleAxisd(.4, Vector3::UnitZ()) *
+                               Eigen::AngleAxisd(-.3, Vector3::UnitY()) *
+                               Eigen::AngleAxisd(.2, Vector3::UnitX()))
+                                  .toRotationMatrix();
+  auto one = SummarizeMotion({PoseAt(0, Vector3(1, 2, 3), orientation)});
+  Check(one.pose_valid && !one.interval_valid &&
+            (one.position - Vector3(1, 2, 3)).norm() < 1e-12,
+        "A current pose is valid before one-second motion is available");
+  const double degrees = 180 / std::acos(-1.0);
+  Check((one.rpy_degrees - Vector3(.2, -.3, .4) * degrees).norm() < 1e-10,
+        "RPY uses camera-to-world ZYX rotation, not its inverse");
+  std::vector<RuntimePose> poses;
+  for (double t : {0.0, .5, 1.5, 2.0})
+    poses.push_back(
+        PoseAt(t, Vector3(t, 0, 0),
+               Eigen::AngleAxisd(.4 * t, Vector3::UnitZ()).toRotationMatrix()));
+  auto motion = SummarizeMotion(poses);
+  Check(motion.interval_valid && std::abs(motion.path_m - 2) < 1e-10 &&
+            std::abs(motion.displacement_m - 2) < 1e-10 &&
+            std::abs(motion.speed_mps - 1) < 1e-10 &&
+            std::abs(motion.rotation_degrees - .8 * degrees) < 1e-9,
+        "Nonuniform timestamps need position/SLERP interpolation at the exact "
+        "two-second boundary");
+  poses = {PoseAt(0, {0, 0, 0}, Matrix3::Identity()),
+           PoseAt(.5, {1, 0, 0}, Matrix3::Identity()),
+           PoseAt(1, {1, 1, 0}, Matrix3::Identity()),
+           PoseAt(1.5, {0, 1, 0}, Matrix3::Identity()),
+           PoseAt(2, {0, 0, 0}, Matrix3::Identity())};
+  motion = SummarizeMotion(poses);
+  Check(std::abs(motion.path_m - 4) < 1e-10 && motion.displacement_m < 1e-10,
+        "Two-second traveled distance must distinguish a closed path from zero "
+        "net displacement");
+  poses = {PoseAt(0, {0, 0, 0},
+                  Eigen::AngleAxisd(179 / degrees, Vector3::UnitZ())
+                      .toRotationMatrix()),
+           PoseAt(2, {0, 0, 0},
+                  Eigen::AngleAxisd(-179 / degrees, Vector3::UnitZ())
+                      .toRotationMatrix())};
+  Check(std::abs(SummarizeMotion(poses).rotation_degrees - 2) < 1e-10,
+        "Relative rotation must cross the yaw branch cut without reporting 358 "
+        "degrees");
+  const Matrix3 singular =
+      (Eigen::AngleAxisd(.6, Vector3::UnitZ()) *
+       Eigen::AngleAxisd(std::acos(-1.0) / 2, Vector3::UnitY()) *
+       Eigen::AngleAxisd(.2, Vector3::UnitX()))
+          .toRotationMatrix();
+  const Vector3 rpy =
+      SummarizeMotion({PoseAt(0, {0, 0, 0}, singular)}).rpy_degrees / degrees;
+  const Matrix3 reconstructed = (Eigen::AngleAxisd(rpy.z(), Vector3::UnitZ()) *
+                                 Eigen::AngleAxisd(rpy.y(), Vector3::UnitY()) *
+                                 Eigen::AngleAxisd(rpy.x(), Vector3::UnitX()))
+                                    .toRotationMatrix();
+  Check((reconstructed - singular).norm() < 1e-8,
+        "RPY must remain a valid convention at gimbal lock");
+}
+void TrajectoryGridDrawing() {
+  TrajectoryView view;
+  view.resize(520, 360);
+  view.show();
+  const QRect grid_region(0, 90, 520, 52);
+  const auto before = view.grab().toImage().copy(grid_region);
+  const QPointF mouse(260, 180);
+  QWheelEvent zoom(mouse, view.mapToGlobal(mouse.toPoint()), QPoint(),
+                   QPoint(0, 480), Qt::NoButton, Qt::NoModifier,
+                   Qt::NoScrollPhase, false);
+  QApplication::sendEvent(&view, &zoom);
+  Check(before != view.grab().toImage().copy(grid_region),
+        "The empty 3D view displays a metric grid that responds to zoom");
+  auto* fit = view.findChild<QPushButton*>("fitTrajectoryButton");
+  Check(fit && fit->parentWidget() == &view && fit->isVisible() &&
+            fit->geometry().bottom() < grid_region.top(),
+        "Fit is accessible in the 3D view header");
+  fit->click();
+  Check(before == view.grab().toImage().copy(grid_region),
+        "The embedded Fit button restores the original view scale");
+
+  auto snapshot = std::make_shared<RuntimeSnapshot>();
+  snapshot->trajectory = {PoseAt(0, {-3, 0, 0}, Matrix3::Identity()),
+                          PoseAt(1, {3, 0, 0}, Matrix3::Identity())};
+  view.SetSnapshot(snapshot);
+  const QRect scene(130, 90, view.width() - 130, view.height() - 155);
+  const auto overview = view.grab().toImage().copy(scene);
+  auto* follow = view.findChild<QCheckBox*>("followCameraControl");
+  Check(follow && !follow->isChecked(), "Follow control starts unchecked");
+  follow->click();
+  fit->click();
+  Check(!follow->isChecked(), "Fitting explicitly exits camera-follow mode");
+  view.SetSnapshot(std::make_shared<RuntimeSnapshot>(*snapshot));
+  Check(overview == view.grab().toImage().copy(scene),
+        "A subsequent frame preserves the fitted overview");
+  follow->click();
+  Check(overview != view.grab().toImage().copy(scene),
+        "Enabling follow recenters on the camera immediately");
+}
+void CameraOrientationMarkerDrawing() {
+  TrajectoryView view;
+  view.resize(520, 360);
+  view.show();
+  const auto marker = [&](const Matrix3& rotation) {
+    auto snapshot = std::make_shared<RuntimeSnapshot>();
+    snapshot->trajectory.push_back(PoseAt(0, Vector3::Zero(), rotation));
+    view.SetSnapshot(snapshot);
+    const auto image = view.grab().toImage();
+    QPointF total;
+    int count = 0;
+    for (int y = 90; y < image.height() - 63; ++y)
+      for (int x = 130; x < image.width(); ++x) {
+        const auto c = image.pixelColor(x, y);
+        if (c.red() >= 245 && c.green() >= 230 && c.blue() >= 145) {
+          total += QPointF(x, y);
+          ++count;
+        }
+      }
+    Check(count > 3, "The camera front face shows a filled orientation square");
+    return total / count;
+  };
+  const auto upright = marker(Matrix3::Identity());
+  const auto inverted = marker(
+      Eigen::AngleAxisd(std::acos(-1.0), Vector3::UnitZ()).toRotationMatrix());
+  Check(std::hypot(inverted.x() - upright.x(), inverted.y() - upright.y()) > 8,
+        "The front-face orientation marker follows the camera roll");
+}
+void ProcessUsage() {
+  ProcessResourceSampler sampler;
+  const auto first = sampler.Sample();
+#ifdef __linux__
+  Check(first.memory_valid && first.rss_mib > 0 &&
+            first.peak_mib >= first.rss_mib,
+        "Read the running process resident and peak memory");
+  Check(!first.cpu_valid,
+        "CPU usage requires a time delta, not a fabricated initial zero");
+  const auto begin = std::chrono::steady_clock::now();
+  const auto cpu = std::clock();
+  volatile double work = 0;
+  while (std::chrono::duration<double>(std::chrono::steady_clock::now() - begin)
+             .count() < 1.1)
+    work += std::sin(work + .1);
+  const double used = double(std::clock() - cpu) / CLOCKS_PER_SEC;
+  const double elapsed =
+      std::chrono::duration<double>(std::chrono::steady_clock::now() - begin)
+          .count();
+  const auto current = sampler.Sample();
+  Check(current.cpu_valid &&
+            std::abs(current.cpu_percent - 100 * used / elapsed) < 6,
+        "Process CPU usage must agree with an independent process clock");
+  Check(sampler.Sample().cpu_percent == current.cpu_percent,
+        "Sub-second calls must reuse the cached resource sample");
+#else
+  Check(!first.cpu_valid && !first.memory_valid,
+        "Unavailable process metrics stay N/A");
+#endif
+}
+void HistoryAndDrawing() {
+  FeatureHistory history;
+  StereoFrame frame;
+  frame.timestamp = 1000000000;
+  frame.observations = {{7, {40, 40}, 30, 40}};
+  FrameDiagnostics d;
+  auto f = history.Update(frame, d);
+  Check(f[0].age_seconds == 0 && f[0].state == FeatureState::kNew,
+        "New features start at zero age");
+  for (int i = 1; i <= 15; ++i) {
+    frame.id = i;
+    frame.timestamp += 50000000;
+    frame.observations[0].pixel.x += 1;
+    f = history.Update(frame, d);
+  }
+  Check(std::abs(f[0].age_seconds - .75) < 1e-12 && f[0].tail.size() == 10,
+        "Age uses image time, while tails use ten frames");
+  ++frame.id;
+  frame.timestamp += 50000000;
+  d.candidates = frame.observations;
+  frame.observations.clear();
+  f = history.Update(frame, d);
+  Check(f.size() == 1 && f[0].state == FeatureState::kRejected,
+        "Rejected PnP candidate must not count as active");
+  ++frame.id;
+  frame.timestamp += 50000000;
+  d.candidates.clear();
+  frame.observations = {{7, {50, 40}, 40, 40}};
+  f = history.Update(frame, d);
+  Check(f[0].age_seconds == 0, "Reappearing IDs must reset continuous age");
+  auto s = std::make_shared<RuntimeSnapshot>();
+  s->images = {cv::Mat(100, 120, CV_8U, cv::Scalar(73)),
+               cv::Mat(100, 120, CV_8U, cv::Scalar(83))};
+  s->features = f;
+  const auto left = s->images.left.clone(), right = s->images.right.clone();
+  FeatureView view(false);
+  view.resize(600, 400);
+  view.SetSnapshot(s);
+  view.show();
+  Check(!view.grab().isNull(), "Feature panel renders offscreen");
+  view.SetAgeMaximum(1);
+  view.grab();
+  Check(cv::norm(left, s->images.left) == 0 &&
+            cv::norm(right, s->images.right) == 0,
+        "Drawing must never contaminate LK input images");
+  Check(AgeColor(0, 5) != AgeColor(2.5, 5) && AgeColor(5, 5) == AgeColor(30, 5),
+        "Age colors vary continuously and saturate");
+}
+void RawImageSnapshot(const std::filesystem::path& directory) {
+  RawRuntimeFixture(directory);
+  EurocReader reader(directory, StereoImageMode::kRawModel);
+  RuntimeRecorder recorder(directory);
+  recorder.Start(reader, 1);
+  auto images = reader.Read(0);
+  images.left_exposure_seconds = .012;
+  images.right_exposure_seconds = .018;
+  StereoFrame frame;
+  frame.timestamp = reader.timestamps().front();
+  frame.pose.rotation =
+      Eigen::AngleAxisd(.3, Vector3::UnitX()).toRotationMatrix();
+  frame.pose.translation = {1, 2, 3};
+  frame.observations = {{7, {40, 40}, 30, 55}, {8, {32, 38}}};
+  FrameDiagnostics diagnostics;
+  diagnostics.correction.applied = true;
+  diagnostics.correction.epoch = 11;
+  diagnostics.correction.global_loop_closures = 2;
+  const std::vector<LandmarkDisplaySample> display{
+      {7, {1, 0, 4}, LandmarkState::kConfirmed},
+      {8, {2, 0, 4}, LandmarkState::kCandidate},
+      {9, {3, 0, 4}, LandmarkState::kDormant},
+      {10, {4, 0, 4}, LandmarkState::kRetired}};
+  const auto snapshot =
+      recorder.Frame(images, {frame}, {}, {0}, diagnostics, display);
+  const auto& map = snapshot->map;
+  Check(map.size() == 4 && map[0].state == LandmarkState::kConfirmed &&
+            map[0].role == LandmarkObservationRole::kCurrentStereo &&
+            map[1].state == LandmarkState::kCandidate &&
+            map[1].role == LandmarkObservationRole::kCurrentMono &&
+            map[2].state == LandmarkState::kDormant &&
+            map[2].role == LandmarkObservationRole::kMapOnly &&
+            map[3].state == LandmarkState::kRetired,
+        "Map snapshot must preserve lifecycle and current mono/stereo roles");
+  Check(snapshot->correction.applied && snapshot->correction.epoch == 11 &&
+            snapshot->correction.global_loop_closures == 2,
+        "Runtime snapshot must consume the commit correction value");
+  Check(snapshot->image_mode == StereoImageMode::kRawModel,
+        "Recorder must publish selected sensor image mode");
+  Check(snapshot->images.left_exposure_seconds == .012 &&
+            snapshot->images.right_exposure_seconds == .018,
+        "Raw snapshot must preserve both camera exposure values");
+  const auto left = images.left.clone(), right = images.right.clone();
+  images.left.setTo(0);
+  images.right.setTo(0);
+  Check(
+      cv::norm(snapshot->images.left, left) == 0 &&
+          cv::norm(snapshot->images.right, right) == 0 &&
+          snapshot->trajectory[0].pose.rotation.isApprox(frame.pose.rotation) &&
+          snapshot->trajectory[0].pose.translation.isApprox(
+              frame.pose.translation),
+      "Raw snapshot must own original pixels and preserve physical cam0 pose");
+  Check(snapshot->features[0].right.y == 55,
+        "Raw snapshot must retain true nonhorizontal stereo observation");
+  FeatureView view(true);
+  view.resize(1000, 500);
+  view.SetSnapshot(snapshot);
+  view.show();
+  const auto nonhorizontal = view.grab().toImage();
+  auto horizontal = std::make_shared<RuntimeSnapshot>(*snapshot);
+  horizontal->features[0].right.y = 40;
+  view.SetSnapshot(horizontal);
+  Check(nonhorizontal != view.grab().toImage(),
+        "Stereo rendering must use independent right-image row");
+}
+void AssociationsAndDrawing() {
+  auto make_frame = [](int id, std::initializer_list<int> points,
+                       bool keyframe) {
+    StereoFrame frame;
+    frame.id = id;
+    frame.keyframe = keyframe;
+    for (int point : points)
+      frame.observations.push_back({point, {10.f, 10.f}, 5.f, 10.f});
+    return frame;
+  };
+  std::vector<StereoFrame> frames;
+  frames.push_back(make_frame(0, {1, 2, 3}, true));
+  frames.push_back(make_frame(10, {2, 3, 4}, true));
+  frames.push_back(make_frame(20, {3, 4, 5}, true));
+  frames.push_back(make_frame(30, {1, 2, 5}, false));
+  auto links = BuildRuntimeAssociations(frames, {0, 1, 2});
+  Check(links.keyframe_nodes == 3 && links.keyframe_edges.size() == 3,
+        "Three keyframes with shared points must produce three covisibility "
+        "edges");
+  const auto find = [&](int from, int to) {
+    for (const auto& edge : links.keyframe_edges)
+      if (edge.from == from && edge.to == to) return edge.shared;
+    return 0;
+  };
+  Check(find(0, 10) == 2 && find(10, 20) == 2 && find(0, 20) == 1,
+        "Covisibility weight must equal the number of shared map points");
+  Check(links.current_links == 3 && links.current_edges.size() == 3 &&
+            links.max_shared == 2,
+        "Current frame associations must count links to matched keyframes");
+  Check(BuildRuntimeAssociations({}, {}).keyframe_edges.empty(),
+        "Empty maps must not create associations");
+  auto limited = BuildRuntimeAssociations(frames, {0, 1, 2}, 2);
+  Check(limited.keyframe_nodes == 2,
+        "The keyframe cap must retain only the most recent nodes");
+  auto flagged = BuildRuntimeAssociations(frames, {});
+  Check(flagged.keyframe_nodes == 3,
+        "Keyframe flags are the fallback when the index list is empty");
+
+  auto snapshot = std::make_shared<RuntimeSnapshot>();
+  snapshot->trajectory = {PoseAt(0, {-2, 0, 0}, Matrix3::Identity()),
+                          PoseAt(1, {0, 1, 0}, Matrix3::Identity()),
+                          PoseAt(2, {2, 0, 0}, Matrix3::Identity())};
+  snapshot->trajectory[0].frame = 0;
+  snapshot->trajectory[1].frame = 10;
+  snapshot->trajectory[2].frame = 20;
+  for (auto& pose : snapshot->trajectory) pose.keyframe = true;
+  snapshot->associations = links;
+  TrajectoryView view;
+  view.resize(500, 400);
+  view.SetSnapshot(snapshot);
+  view.show();
+  auto* option = view.findChild<QCheckBox*>("associationsControl");
+  Check(option && option->isChecked(),
+        "The embedded association toggle starts on");
+  const QRect scene(0, 90, view.width(), view.height() - 90);
+  const auto with = view.grab().toImage().copy(scene);
+  option->click();
+  const auto without = view.grab().toImage().copy(scene);
+  Check(without != with,
+        "The association toggle must render covisibility and current links");
+}
+
+void LoopAndBarDrawing() {
+  auto snapshot = std::make_shared<RuntimeSnapshot>();
+  LoopEvent candidate;
+  candidate.reference = 3;
+  candidate.current = 40;
+  candidate.stage = "query";
+  candidate.score = .2;
+  candidate.matches = 20;
+  candidate.inliers = 8;
+  LoopEvent accepted = candidate;
+  accepted.stage = "committed";
+  accepted.accepted = true;
+  accepted.score = .8;
+  accepted.matches = 60;
+  accepted.inliers = 45;
+  accepted.correction_m = .21;
+  accepted.correction_rad = .02;
+  accepted.fusion_status = LoopFusionStatus::kCommitted;
+  snapshot->loop_history = {candidate, accepted};
+  snapshot->latest_loop = accepted;
+  snapshot->accepted_loops = 1;
+  LoopView loop;
+  loop.resize(520, 190);
+  loop.SetSnapshot(snapshot);
+  loop.show();
+  Check(!loop.grab().isNull(), "Loop history and latest event must render");
+  MetricBar bar("路程", "m", QColor("#35dfcd"));
+  bar.resize(200, 28);
+  bar.SetValue(3.272, 4, true);
+  bar.show();
+  Check(bar.grab().toImage().pixelColor(0, 0).lightness() < 70,
+        "Motion gauge must paint its own dark background");
+
+  MetricPlot rpe("2 s RPE", "cm", 2);
+  rpe.resize(310, 140);
+  const std::vector<PlotSample> errors{{0, .56}, {3.9, .56}};
+  rpe.SetSamples(errors);
+  rpe.show();
+  const auto chart = rpe.grab().toImage();
+  bool uses_upper_half = false;
+  for (int y = 30; y < chart.height() / 2; ++y) {
+    const auto color = chart.pixelColor(chart.width() / 2, y);
+    uses_upper_half |= color.blue() > 135 && color.red() < 100;
+  }
+  Check(uses_upper_half, "Small RPE must use the available vertical range");
+
+  snapshot->loop_match.reference = 3;
+  snapshot->loop_match.current = 40;
+  snapshot->loop_match.valid = true;
+  snapshot->loop_match.reference_image =
+      cv::Mat(120, 160, CV_8U, cv::Scalar(60));
+  snapshot->loop_match.current_image =
+      cv::Mat(120, 160, CV_8U, cv::Scalar(120));
+  snapshot->loop_match.matches = {{20, 30, 30, 40}, {100, 80, 110, 90}};
+  LoopMatchView match;
+  match.resize(520, 200);
+  match.SetSnapshot(snapshot);
+  match.show();
+  Check(!match.grab().isNull(),
+        "Reference/current loop images and inlier links must render");
+}
+
+void AcceptedLoopSnapshotsAndSegments() {
+  RuntimeRecorder recorder("missing-runtime-dataset");
+  LoopEvent rejected;
+  rejected.reference = 3;
+  rejected.current = 12;
+  rejected.stage = "rejected";
+  rejected.reason = "geometry_rejected";
+  auto first = recorder.Loop(rejected);
+  Check(first->accepted_loops == 0 && first->loop_edges.empty(),
+        "Rejected loop events must not add accepted edges");
+
+  LoopEvent accepted = rejected;
+  accepted.accepted = true;
+  accepted.stage = "committed";
+  accepted.reason = "accepted";
+  accepted.inliers = 42;
+  accepted.correction_m = .25;
+  accepted.match_pixels = {{1, 2, 3, 4}};
+  auto second = recorder.Loop(accepted);
+  Check(second->accepted_loops == 1 && second->loop_edges.size() == 1 &&
+            second->latest_loop.inliers == 42,
+        "Accepted loop events must publish one owned edge and latest metrics");
+  Check(first->loop_history.size() == 1 && second->loop_history.size() == 2 &&
+            second->loop_history.back().accepted &&
+            second->loop_history.back().match_pixels.size() == 1,
+        "Loop history must retain rejected candidates and accepted closures");
+  Check(first->accepted_loops == 0 && first->loop_edges.empty(),
+        "Publishing a loop must not mutate an older runtime snapshot");
+  auto duplicate = recorder.Loop(accepted);
+  Check(duplicate->accepted_loops == 1 && duplicate->loop_edges.size() == 1,
+        "Repeated accepted frame pairs must not increment the count");
+  auto reversed = accepted;
+  std::swap(reversed.reference, reversed.current);
+  auto repeated_pair = recorder.Loop(reversed);
+  Check(repeated_pair->accepted_loops == 1 &&
+            repeated_pair->loop_edges.size() == 1,
+        "An accepted pair must remain unique regardless of endpoint order");
+
+  std::vector<RuntimePose> corrected{
+      {0, PoseAt(0, {1, 2, 3}, Matrix3::Identity()).pose, true, 3},
+      {1000000000, PoseAt(1, {8, 7, 6}, Matrix3::Identity()).pose, true, 12}};
+  auto segments = ResolveLoopSegments(corrected, repeated_pair->loop_edges);
+  Check(segments.size() == 1 &&
+            (segments[0].reference - Vector3(1, 2, 3)).norm() < 1e-12 &&
+            (segments[0].current - Vector3(8, 7, 6)).norm() < 1e-12,
+        "Loop endpoints must use corrected poses resolved by frame ID");
+  corrected.pop_back();
+  Check(ResolveLoopSegments(corrected, repeated_pair->loop_edges).empty(),
+        "A missing endpoint must skip its loop segment safely");
+
+  RuntimeRecorder restarted("missing-runtime-dataset");
+  auto reset = restarted.Loop(rejected);
+  Check(reset->accepted_loops == 0 && reset->loop_edges.empty(),
+        "A new recorder generation must start without prior accepted loops");
+}
+void LoopEdgeDrawing() {
+  auto snapshot = std::make_shared<RuntimeSnapshot>();
+  snapshot->trajectory = {PoseAt(0, {-1, 0, 0}, Matrix3::Identity()),
+                          PoseAt(1, {1, 0, 0}, Matrix3::Identity())};
+  snapshot->trajectory[0].frame = 5;
+  snapshot->trajectory[1].frame = 20;
+  snapshot->loop_edges = {{5, 20}};
+  snapshot->final = true;
+  snapshot->before_refinement = snapshot->trajectory;
+  for (auto& pose : snapshot->before_refinement)
+    pose.pose.translation.y() -= 1.0;
+  TrajectoryView view;
+  view.resize(500, 400);
+  view.SetSnapshot(snapshot);
+  view.SetBeforeVisible(false);
+  view.show();
+  const auto without_edges = view.grab().toImage();
+  view.SetLoopEdgesVisible(true);
+  const auto with_edges = view.grab().toImage();
+  Check(without_edges != with_edges,
+        "The optional trajectory control must render accepted loop edges");
+  const auto pink_pixels = [](const QImage& image) {
+    std::vector<std::pair<int, int>> pixels;
+    for (int y = 42; y < image.height() - 72; ++y)
+      for (int x = 0; x < image.width(); ++x)
+        if (image.pixelColor(x, y) == QColor("#f080d0"))
+          pixels.emplace_back(x, y);
+    return pixels;
+  };
+  view.SetAfterVisible(false);
+  view.SetBeforeVisible(true);
+  const auto before_edges = view.grab().toImage();
+  Check(!pink_pixels(with_edges).empty() &&
+            !pink_pixels(before_edges).empty() &&
+            pink_pixels(with_edges) != pink_pixels(before_edges),
+        "Selected before/after trajectories must draw edges at their own "
+        "positions");
+}
+}  // namespace
+int main(int argc, char** argv) {
+  QApplication app(argc, argv);
+  try {
+    Check(argc > 1, "Fixture output directory required");
+    Metrics(argv[1]);
+    HistoryAndDrawing();
+    RawImageSnapshot(std::filesystem::path(argv[1]) / "raw");
+    AssociationsAndDrawing();
+    LoopAndBarDrawing();
+    AcceptedLoopSnapshotsAndSegments();
+    LoopEdgeDrawing();
+    MotionSummaries();
+    TrajectoryGridDrawing();
+    CameraOrientationMarkerDrawing();
+    ProcessUsage();
+    std::cout << "Runtime metrics, ages and immutable display buffers passed\n";
+    return 0;
+  } catch (const std::exception& e) {
+    std::cerr << e.what() << '\n';
+    return 1;
+  }
+}

@@ -1,0 +1,376 @@
+#include "extras/vslam_keyframe_localization/runtime_window.h"
+
+#include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDoubleSpinBox>
+#include <QFrame>
+#include <QGridLayout>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QProgressBar>
+#include <QPushButton>
+#include <QScreen>
+#include <QShortcut>
+#include <QSplitter>
+#include <QTimer>
+#include <QVBoxLayout>
+#include <QVariant>
+#include <algorithm>
+
+#include "extras/vslam_keyframe_localization/runtime_views.h"
+namespace keyframe {
+namespace {
+QLabel* Label(const QString& name) {
+  auto* label = new QLabel;
+  label->setObjectName(name);
+  label->setTextInteractionFlags(Qt::TextSelectableByMouse);
+  return label;
+}
+QGridLayout* TelemetryCard(QHBoxLayout* parent, const QString& title) {
+  auto* card = new QWidget;
+  card->setProperty("panel", true);
+  auto* grid = new QGridLayout(card);
+  grid->setContentsMargins(6, 5, 6, 5);
+  grid->setHorizontalSpacing(4);
+  grid->setVerticalSpacing(2);
+  grid->setColumnStretch(1, 1);
+  grid->setRowStretch(6, 1);
+  auto* heading = new QLabel(title);
+  heading->setProperty("sectionTitle", true);
+  grid->addWidget(heading, 0, 0, 1, 2);
+  parent->addWidget(card, 1);
+  return grid;
+}
+QLabel* TelemetryValue(QGridLayout* grid, int row, const QString& key,
+                       const QString& name) {
+  auto* caption = new QLabel(key);
+  caption->setProperty("telemetryKey", true);
+  grid->addWidget(caption, row, 0);
+  auto* value = Label(name);
+  value->setProperty("telemetryValue", true);
+  grid->addWidget(value, row, 1);
+  return value;
+}
+void AddControlDivider(QHBoxLayout* controls) {
+  auto* divider = new QFrame;
+  divider->setFrameShape(QFrame::VLine);
+  divider->setFixedSize(1, 18);
+  divider->setStyleSheet("background:#1e3148;");
+  controls->addWidget(divider);
+}
+}  // namespace
+RuntimeWindow::RuntimeWindow(RuntimeController& controller)
+    : controller_(controller) {
+  setWindowTitle("EuRoC · 双目关键帧 VSLAM 运行调试");
+  setObjectName("runtimeWindow");
+  resize(1600, 950);
+  setStyleSheet(
+      "QWidget {font-family:'Noto Sans CJK SC';font-size:12px;color:#eef6ff;}"
+      "QWidget#runtimeWindow {background:#0b121e;}"
+      "QWidget[panel='true'] {background:#111c2d;border:1px solid #1e3148;"
+      "border-radius:6px;}"
+      "QLabel[sectionTitle='true'] {font-weight:bold;color:#eef6ff;}"
+      "QLabel[telemetryKey='true'] {font-size:11px;color:#8fa6c0;}"
+      "QLabel[telemetryValue='true'] {font-family:'DejaVu Sans Mono';"
+      "font-size:10px;color:#eef6ff;}"
+      "QLabel[badge='true'] {border-radius:5px;padding:2px 5px;"
+      "font-size:11px;font-weight:bold;background:#1e3148;color:#8fa6c0;}"
+      "QLabel[badge='true'][tone='good'] {background:#133733;color:#2ee6df;}"
+      "QLabel[badge='true'][tone='warning'] {background:#36291d;color:#ff9f43;}"
+      "QLabel[badge='true'][tone='error'] {background:#3b242d;color:#ff6b6b;}"
+      "QLabel#phaseLabel {font-size:11px;font-weight:bold;color:#eef6ff;}"
+      "QPushButton,QComboBox,QDoubleSpinBox {background:#111c2d;"
+      "border:1px solid #1e3148;border-radius:5px;padding:4px 9px;"
+      "font-size:13px;min-height:26px;}"
+      "QPushButton {min-width:40px;}"
+      "QPushButton:hover {background:#1e3148;} "
+      "QPushButton:pressed {background:#233c55;}"
+      "QPushButton:disabled,QCheckBox:disabled {color:#68819b;}"
+      "QPushButton#runButton:enabled {background:#15605c;color:#eef6ff;"
+      "font-weight:bold;}"
+      "QComboBox QAbstractItemView {background:#111c2d;color:#eef6ff;"
+      "selection-background-color:#1e3148;}"
+      "QCheckBox {spacing:4px;font-size:13px;padding:4px 2px;}"
+      "QCheckBox::indicator {width:14px;height:14px;border:1px solid #526984;"
+      "border-radius:2px;background:#111c2d;}"
+      "QCheckBox::indicator:checked {border-color:#2ee6df;background:#2ee6df;}"
+      "QCheckBox::indicator:disabled {border-color:#30465b;background:#263b55;}"
+      "QCheckBox::indicator:checked:disabled {background:#345b62;}"
+      "QProgressBar {border:0;background:#1e3148;border-radius:3px;}"
+      "QProgressBar::chunk {background:#2ee6df;border-radius:3px;}"
+      "QSplitter::handle {background:#1e3148;}");
+  auto* root = new QVBoxLayout(this);
+  root->setContentsMargins(8, 6, 8, 6);
+  root->setSpacing(5);
+  auto* run_status = new QHBoxLayout;
+  run_status->setSpacing(8);
+  status_ = Label("statusLabel");
+  status_->setProperty("badge", true);
+  status_->setText("暂停");
+  status_->setToolTip("暂停在当前帧或优化迭代边界生效。");
+  run_status->addWidget(status_);
+  progress_ = new QProgressBar;
+  progress_->setTextVisible(false);
+  progress_->setFixedHeight(6);
+  progress_->setRange(0, 1);
+  progress_->setValue(0);
+  progress_->setObjectName("runProgress");
+  run_status->addWidget(progress_, 1);
+  auto* split = new QSplitter(Qt::Horizontal);
+  split->setChildrenCollapsible(false);
+  split->setHandleWidth(4);
+  split->setObjectName("mainSplitter");
+  auto* images = new QSplitter(Qt::Vertical);
+  images->setChildrenCollapsible(false);
+  images->setHandleWidth(4);
+  features_ = new FeatureView(false);
+  stereo_ = new FeatureView(true);
+  images->addWidget(features_);
+  images->addWidget(stereo_);
+  images->setSizes({430, 330});
+  trajectory_ = new TrajectoryView;
+  auto* center = new QSplitter(Qt::Vertical);
+  center->setChildrenCollapsible(false);
+  center->setHandleWidth(4);
+  center->setObjectName("centerSplitter");
+  center->addWidget(trajectory_);
+  auto* loop_panel = new QWidget;
+  loop_panel->setObjectName("loopPanel");
+  auto* loop_layout = new QHBoxLayout(loop_panel);
+  loop_layout->setContentsMargins(0, 0, 0, 0);
+  loop_layout->setSpacing(4);
+  loop_match_view_ = new LoopMatchView;
+  loop_view_ = new LoopView;
+  loop_layout->addWidget(loop_match_view_, 1);
+  loop_layout->addWidget(loop_view_, 1);
+  center->addWidget(loop_panel);
+  center->setSizes({720, 280});
+  split->addWidget(images);
+  split->addWidget(center);
+
+  auto* metric_widget = new QWidget;
+  metric_widget->setObjectName("metricPanel");
+  auto* metrics = new QVBoxLayout(metric_widget);
+  metrics->setContentsMargins(0, 0, 0, 0);
+  metrics->setSpacing(5);
+  auto* metric_header = new QHBoxLayout;
+  metric_header->setSpacing(4);
+  phase_ = Label("phaseLabel");
+  phase_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  metric_header->addWidget(phase_, 1);
+  tracking_ = Label("trackingBadge");
+  tracking_->setProperty("badge", true);
+  metric_header->addWidget(tracking_);
+  accuracy_ = Label("accuracyLabel");
+  accuracy_->setProperty("badge", true);
+  accuracy_->setToolTip(
+      "2秒帧对的平移与旋转 RPE RMSE，参考分别为 2 cm 和 2°。"
+      "仅在完整序列结束时验收。");
+  metric_header->addWidget(accuracy_);
+  metrics->addLayout(metric_header);
+
+  auto* motion_panel = new QWidget;
+  motion_panel->setObjectName("motionPanel");
+  motion_panel->setProperty("panel", true);
+  auto* motion_layout = new QVBoxLayout(motion_panel);
+  motion_layout->setContentsMargins(6, 4, 6, 4);
+  motion_layout->setSpacing(1);
+  motion_ = Label("motionLabel");
+  motion_->setProperty("sectionTitle", true);
+  motion_->setToolTip(
+      "按图像时间戳计算最近2秒。位移为首尾距离，速度为窗口内路程 / 2，"
+      "转角为首尾相对旋转主角度。满量程依次为 2 m、1.5 m/s、30°。");
+  motion_layout->addWidget(motion_);
+  displacement_bar_ = new MetricBar("位移", "m", QColor("#4da3ff"));
+  speed_bar_ = new MetricBar("速度", "m/s", QColor("#2ee6df"));
+  rotation_bar_ = new MetricBar("转角", "°", QColor("#ff9f43"));
+  motion_layout->addWidget(displacement_bar_);
+  motion_layout->addWidget(speed_bar_);
+  motion_layout->addWidget(rotation_bar_);
+  metrics->addWidget(motion_panel);
+
+  auto* telemetry = new QHBoxLayout;
+  telemetry->setSpacing(5);
+  auto* localization = TelemetryCard(telemetry, "位姿与漂移");
+  pose_ = TelemetryValue(localization, 1, "XYZ", "poseLabel");
+  orientation_ = TelemetryValue(localization, 2, "RPY", "orientationLabel");
+  const QString pose_help =
+      "物理左相机 cam0 在 SLAM 地图中的位姿。XYZ 单位 m，RPY 单位度。"
+      "RPY 采用 Rz(Yaw) Ry(Pitch) Rx(Roll)。";
+  pose_->setToolTip(pose_help);
+  orientation_->setToolTip(pose_help);
+  localization_ = TelemetryValue(localization, 3, "漂移", "localizationLabel");
+  auto* mapping = TelemetryCard(telemetry, "建图与性能");
+  frame_ = TelemetryValue(mapping, 1, "帧", "frameLabel");
+  statistics_ = TelemetryValue(mapping, 2, "追踪", "statisticsLabel");
+  map_counts_ = TelemetryValue(mapping, 3, "地图", "mapCountsLabel");
+  performance_ = TelemetryValue(mapping, 4, "性能", "performanceLabel");
+  resources_ = TelemetryValue(mapping, 5, "资源", "resourcesLabel");
+  metrics->addLayout(telemetry);
+  auto* comparison_panel = new QWidget;
+  comparison_panel->setProperty("panel", true);
+  auto* comparison_layout = new QVBoxLayout(comparison_panel);
+  comparison_layout->setContentsMargins(6, 4, 6, 4);
+  comparison_layout->setSpacing(1);
+  auto* comparison_title = new QLabel("收尾回环精度");
+  comparison_title->setProperty("sectionTitle", true);
+  comparison_layout->addWidget(comparison_title);
+  final_loop_comparison_ = Label("finalLoopComparison");
+  final_loop_comparison_->setTextFormat(Qt::RichText);
+  final_loop_comparison_->setStyleSheet("font-size:11px;color:#8fa6c0;");
+  final_loop_comparison_->setToolTip(
+      "同一套真值和时间戳，比较收尾位姿与地图点联合优化提交前后。"
+      "ATE 采用 SE3 对齐，RPE 使用 2 秒帧对，差值为优化后减优化前。"
+      "有真值分段文件时，只使用覆盖区间内的轨迹，RPE 在各段内配对。");
+  comparison_layout->addWidget(final_loop_comparison_);
+  metrics->addWidget(comparison_panel);
+
+  translation_ = new MetricPlot("2 s RPE", "cm", 2);
+  translation_->setObjectName("translationRpePlot");
+  times_ = new MetricPlot("单帧耗时", "ms");
+  times_->setObjectName("frameTimePlot");
+  ate_ = new MetricPlot("ATE", "cm");
+  ate_->setObjectName("atePlot");
+  translation_rmse_ = Label("translationRmseLabel");
+  translation_rmse_->setStyleSheet("color:#8fa6c0;font-size:10px;");
+  auto* rpe_section = new QWidget;
+  auto* rpe_layout = new QVBoxLayout(rpe_section);
+  rpe_layout->setContentsMargins(0, 0, 0, 0);
+  rpe_layout->setSpacing(0);
+  rpe_layout->addWidget(translation_, 1);
+  rpe_layout->addWidget(translation_rmse_);
+  metrics->addWidget(rpe_section, 1);
+  auto* diagnostics = new QHBoxLayout;
+  diagnostics->setSpacing(5);
+  auto* tracking_quality = TelemetryCard(diagnostics, "位姿质量");
+  pose_support_ =
+      TelemetryValue(tracking_quality, 1, "保留/覆盖", "poseSupportLabel");
+  pose_residuals_ =
+      TelemetryValue(tracking_quality, 2, "RMSE/P95", "poseResidualsLabel");
+  pose_residuals_->setToolTip(
+      "白化重投影残差的均方根 / 观测组马氏残差范数 P95，均无量纲。");
+  auto* backend = TelemetryCard(diagnostics, "后端诊断");
+  backend_tasks_ = TelemetryValue(backend, 1, "局部 BA", "backendTasksLabel");
+  backend_wait_ = TelemetryValue(backend, 2, "前端等待", "backendWaitLabel");
+  backend_wait_->setToolTip(
+      "当前帧发出请求至收到响应的耗时，依次为地图快照和帧提交。");
+  metrics->addLayout(diagnostics);
+  auto* plots = new QHBoxLayout;
+  plots->setContentsMargins(0, 0, 0, 0);
+  plots->setSpacing(6);
+  plots->addWidget(ate_, 1);
+  plots->addWidget(times_, 1);
+  metrics->addLayout(plots, 1);
+  translation_->setToolTip(
+      "蓝色为平移（左轴 cm），橙色为旋转（右轴 °）。淡线为帧对误差，"
+      "实线为累计 RMSE。虚线参考超出纵轴时，图底部标注参考阈值。");
+  ate_->setToolTip("ATE 随图像时间的累计曲线，采用 SE3 对齐，单位 cm。");
+  times_->setToolTip("逐帧计算耗时，单位 ms。");
+  split->addWidget(metric_widget);
+  split->setSizes({300, 450, 250});
+  root->addWidget(split, 1);
+  auto* controls = new QHBoxLayout;
+  controls->setSpacing(5);
+  controls->setAlignment(Qt::AlignVCenter);
+  run_ = new QPushButton("运行");
+  run_->setObjectName("runButton");
+  run_->setToolTip("运行或继续（空格）");
+  pause_ = new QPushButton("暂停");
+  pause_->setObjectName("pauseButton");
+  pause_->setToolTip("暂停（空格）");
+  step_ = new QPushButton("单步");
+  step_->setObjectName("stepButton");
+  auto* restart = new QPushButton("重启");
+  restart->setObjectName("restartButton");
+  for (auto* button : {run_, pause_, step_, restart})
+    controls->addWidget(button);
+  controls->addWidget(new QLabel("速度"));
+  auto* speed = new QComboBox;
+  speed->setObjectName("speedControl");
+  for (const auto& pair : std::vector<std::pair<QString, double>>{
+           {"0.25×", .25}, {"0.5×", .5}, {"1×", 1}, {"2×", 2}, {"最快", 0}})
+    speed->addItem(pair.first, pair.second);
+  speed->setCurrentIndex(2);
+  controls->addWidget(speed);
+  AddControlDivider(controls);
+  auto* tails = new QCheckBox("尾迹");
+  tails->setObjectName("tailsControl");
+  tails->setChecked(true);
+  tails->setToolTip("最多80条短尾迹，关闭后仅显示特征点。");
+  controls->addWidget(tails);
+  AddControlDivider(controls);
+  save_poses_ = new QPushButton("保存位姿");
+  save_poses_->setObjectName("savePosesButton");
+  save_map_ = new QPushButton("保存地图");
+  save_map_->setObjectName("saveMapButton");
+  save_poses_->setToolTip(
+      "暂停在帧边界或完整结束后可用；保存当前地图的 poses.tum 和 points.pcd。");
+  save_map_->setToolTip(
+      "暂停在帧边界或完整结束后可用；保存当前地图的 poses.tum、points.pcd、"
+      "keyframes.bin、bow.bin、meta.json。");
+  save_status_ = new QLabel("未选保存目录");
+  save_status_->setObjectName("saveStatusLabel");
+  controls->addWidget(save_poses_);
+  controls->addWidget(save_map_);
+  save_status_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  controls->addWidget(save_status_, 1);
+  controls->addWidget(new QLabel("色阶"));
+  auto* ages = new QDoubleSpinBox;
+  ages->setObjectName("ageMaximum");
+  ages->setRange(.1, 60);
+  ages->setValue(5);
+  ages->setSuffix(" s");
+  ages->setSingleStep(.5);
+  controls->addWidget(ages);
+  root->addLayout(run_status);
+  root->addLayout(controls);
+  auto* playback_shortcut = new QShortcut(QKeySequence(Qt::Key_Space), this);
+  playback_shortcut->setAutoRepeat(false);
+  connect(playback_shortcut, &QShortcut::activated, this, [this] {
+    const auto state = controller_.State();
+    if (state.finished) return;
+    if (state.paused)
+      controller_.Run();
+    else
+      controller_.Pause();
+  });
+  connect(run_, &QPushButton::clicked, this, [this] { controller_.Run(); });
+  connect(save_poses_, &QPushButton::clicked, this,
+          [this] { SavePosesCloud(); });
+  connect(save_map_, &QPushButton::clicked, this,
+          [this] { SaveDescriptorMap(); });
+  connect(pause_, &QPushButton::clicked, this, [this] { controller_.Pause(); });
+  connect(step_, &QPushButton::clicked, this, [this] { controller_.Step(); });
+  connect(restart, &QPushButton::clicked, this,
+          [this] { controller_.Restart(); });
+  connect(speed, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+          [this, speed](int) {
+            controller_.SetSpeed(speed->currentData().toDouble());
+          });
+  connect(tails, &QCheckBox::toggled, features_, &FeatureView::SetTailsVisible);
+  connect(ages, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this,
+          [this](double value) {
+            features_->SetAgeMaximum(value);
+            stereo_->SetAgeMaximum(value);
+          });
+  auto* timer = new QTimer(this);
+  connect(timer, &QTimer::timeout, this, &RuntimeWindow::Refresh);
+  timer->start(33);
+  render_clock_.start();
+  Refresh();
+}
+int RunStereoWindow(int argc, char** argv, const std::filesystem::path& dataset,
+                    const std::filesystem::path& output,
+                    const StereoConfig& config) {
+  QApplication app(argc, argv);
+  app.setFont(QFont("Noto Sans CJK SC", 10));
+  RuntimeController controller(dataset, output, config);
+  RuntimeWindow window(controller);
+  const auto available = QApplication::primaryScreen()->availableGeometry();
+  window.resize(std::min(1600, available.width() - 40),
+                std::min(950, available.height() - 50));
+  window.show();
+  return app.exec();
+}
+}  // namespace keyframe

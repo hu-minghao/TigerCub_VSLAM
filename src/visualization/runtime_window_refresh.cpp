@@ -1,0 +1,408 @@
+#include <QLabel>
+#include <QProgressBar>
+#include <QPushButton>
+#include <QStyle>
+#include <QVariant>
+#include <algorithm>
+#include <cmath>
+
+#include "extras/vslam_keyframe_localization/runtime_views.h"
+#include "extras/vslam_keyframe_localization/runtime_window.h"
+namespace keyframe {
+namespace {
+QString TrackingName(TrackingState state) {
+  switch (state) {
+    case TrackingState::kInitializing:
+      return "初始化";
+    case TrackingState::kTracking:
+      return "追踪";
+    case TrackingState::kDegraded:
+      return "降级";
+    case TrackingState::kLost:
+      return "丢失";
+  }
+  return "—";
+}
+QString Drift(const RuntimeSnapshot& s) {
+  if (!s.online_pose) return "—";
+  const auto& drift = s.online_pose->map_from_odom;
+  const double degrees = std::abs(Eigen::AngleAxisd(drift.rotation).angle()) *
+                         180 / std::acos(-1.0);
+  return QString("%1 m / %2°")
+      .arg(drift.translation.norm(), 0, 'f', 3)
+      .arg(degrees, 0, 'f', 2);
+}
+const char* TrackingTone(const RuntimeSnapshot& s) {
+  if (s.relocalized) return "warning";
+  switch (s.tracking_state) {
+    case TrackingState::kTracking:
+      return "good";
+    case TrackingState::kDegraded:
+      return "warning";
+    case TrackingState::kLost:
+      return "error";
+    case TrackingState::kInitializing:
+      return "";
+  }
+  return "";
+}
+void SetBadge(QLabel* label, const QString& text, const QString& tone = {}) {
+  if (label->text() != text) label->setText(text);
+  if (label->property("tone").toString() == tone) return;
+  label->setProperty("tone", tone);
+  label->style()->unpolish(label);
+  label->style()->polish(label);
+  label->update();
+}
+QString Coordinates(const Vector3& values, int precision) {
+  return QString("%1 %2 %3")
+      .arg(values.x(), 0, 'f', precision)
+      .arg(values.y(), 0, 'f', precision)
+      .arg(values.z(), 0, 'f', precision);
+}
+QString LocalizationDetails(const RuntimeSnapshot& s) {
+  QString text = QString("状态：%1").arg(TrackingName(s.tracking_state));
+  if (!s.tracking_reason.empty())
+    text += "\n原因：" + QString::fromStdString(s.tracking_reason);
+  const auto& quality = s.tracking_quality;
+  if (quality.inlier_ratio)
+    text += QString("\n内点率 %1%").arg(*quality.inlier_ratio * 100, 0, 'f', 1);
+  if (quality.normalized_rmse)
+    text +=
+        QString(" · 归一化 RMSE %1").arg(*quality.normalized_rmse, 0, 'f', 3);
+  if (quality.mahalanobis_p95)
+    text += QString("\nMahalanobis p95 %1")
+                .arg(*quality.mahalanobis_p95, 0, 'f', 2);
+  if (s.online_pose) {
+    text +=
+        QString("\n会话 %1 · 地图修订 %2 · 几何版本 %3 · epoch %4")
+            .arg(static_cast<qulonglong>(s.online_pose->session))
+            .arg(static_cast<qulonglong>(s.online_pose->map_revision))
+            .arg(static_cast<qulonglong>(s.online_pose->geometry_generation))
+            .arg(static_cast<qulonglong>(s.online_pose->global_epoch));
+  }
+  text += QString(
+              "\n共视边由关键帧共享地图点构成，最多显示 %1 个关键帧；"
+              "当前关联表示最新帧观测命中的关键帧。")
+              .arg(s.associations.keyframe_nodes);
+  return text;
+}
+QString PhaseName(const RuntimeSnapshot& s) {
+  if (s.phase == "final_loop_detection")
+    return QString("收尾回环补检 · %1 / %2")
+        .arg(s.stage_progress)
+        .arg(s.stage_total);
+  if (s.phase == "final_loop_optimization") return "全局位姿与地图点联合优化";
+  if (s.phase == "photometric_ba")
+    return QString("光度 BA · 迭代 %1 / %2")
+        .arg(s.stage_progress)
+        .arg(s.stage_total);
+  if (s.phase == "inertial_ba")
+    return QString("惯性优化 · 迭代 %1 / %2")
+        .arg(s.stage_progress)
+        .arg(s.stage_total);
+  if (s.phase == "refining")
+    return QString("精化 %1 / %2").arg(s.stage_progress).arg(s.stage_total);
+  if (s.final) return "最终结果";
+  return "当前估计";
+}
+QString Value(double value, bool valid, const QString& unit,
+              int precision = 3) {
+  return valid ? QString::number(value, 'f', precision) + " " + unit : "N/A";
+}
+QString ComparisonRow(const QString& name, const std::optional<double>& before,
+                      const std::optional<double>& after) {
+  const auto format = [](const std::optional<double>& value) {
+    return value ? QString::number(*value, 'f', 3) : QString("—");
+  };
+  QString change = "—";
+  const char* color = "#8fa6c0";
+  if (before && after) {
+    const double difference = *after - *before;
+    if (std::abs(difference) < .0005) {
+      change = "0.000";
+    } else {
+      change =
+          (difference > 0 ? "+" : "") + QString::number(difference, 'f', 3);
+      color = difference > 0 ? "#ff6b6b" : "#2ee6df";
+    }
+  }
+  return QString(
+             "<tr><td>%1</td><td align='right'>%2</td><td align='right'>%3</td>"
+             "<td align='right'><span style='color:%4'>%5</span></td></tr>")
+      .arg(name, format(before), format(after), color, change);
+}
+QString FinalLoopText(const RuntimeSnapshot& s) {
+  const auto& comparison = s.final_loop_comparison;
+  switch (comparison.status) {
+    case FinalLoopStatus::kPending:
+      if (s.phase == "final_loop_detection") return "正在补检";
+      if (s.phase == "final_loop_optimization") return "正在优化";
+      return "待收尾补检";
+    case FinalLoopStatus::kUnavailable:
+      return "本次运行未执行收尾补检";
+    case FinalLoopStatus::kNoNewLoop:
+      return "补检未发现新回环";
+    case FinalLoopStatus::kRejected:
+      return "补检发现新回环，优化未提交";
+    case FinalLoopStatus::kCommitted:
+      break;
+  }
+  const auto& before = comparison.before;
+  const auto& after = comparison.after;
+  if (!before.ate_cm && !after.ate_cm && !before.translation_cm &&
+      !after.translation_cm)
+    return "优化已提交 · 无可用真值";
+  return "<table width='100%' cellspacing='3'><tr><td></td>"
+         "<td align='right'>优化前</td><td align='right'>优化后</td>"
+         "<td align='right'>变化</td></tr>" +
+         ComparisonRow("ATE (cm)", before.ate_cm, after.ate_cm) +
+         ComparisonRow("平移 RPE (cm)", before.translation_cm,
+                       after.translation_cm) +
+         ComparisonRow("旋转 RPE (°)", before.rotation_deg,
+                       after.rotation_deg) +
+         "</table>";
+}
+}  // namespace
+void RuntimeWindow::UpdateDiagnostics(const RuntimeSnapshot* snapshot) {
+  const QString support_help =
+      "位姿求解前观测的保留率 / 左图 4×4 网格中有观测的覆盖率。";
+  const QString backend_help =
+      "跟踪前采集的局部 BA 负载，后台模式依次为排队、运行、结果待应用。";
+  if (!snapshot) {
+    for (auto* label :
+         {pose_support_, pose_residuals_, backend_tasks_, backend_wait_})
+      label->setText("—");
+    pose_support_->setToolTip(support_help);
+    backend_tasks_->setToolTip(backend_help);
+    return;
+  }
+  const auto& quality = snapshot->tracking_quality;
+  const auto percent = [](double fraction) {
+    return QString::number(fraction * 100, 'f', 1) + "%";
+  };
+  const auto format_residual = [](const std::optional<double>& value) {
+    return value ? QString::number(*value, 'f', 3) : QString("—");
+  };
+  pose_support_->setText(QString("%1 / %2").arg(
+      quality.inlier_ratio ? percent(*quality.inlier_ratio) : "—",
+      quality.final_observations > 0 ? percent(quality.image_coverage) : "—"));
+  pose_support_->setToolTip(support_help +
+                            QString("\n保留 %1/%2，覆盖 %3/16 格。")
+                                .arg(quality.retained_input_observations)
+                                .arg(quality.input_observations)
+                                .arg(quality.occupied_cells));
+  pose_residuals_->setText(
+      QString("%1 / %2").arg(format_residual(quality.normalized_rmse),
+                             format_residual(quality.mahalanobis_p95)));
+  const auto& backend = snapshot->backend;
+  backend_wait_->setText(backend
+                             ? QString("%1 / %2 ms")
+                                   .arg(backend->snapshot_wait_ms, 0, 'f', 1)
+                                   .arg(backend->commit_wait_ms, 0, 'f', 1)
+                             : "—");
+  QString load = "—", details = backend_help;
+  if (backend && backend->local_ba) {
+    const auto& ba = *backend->local_ba;
+    if (ba.worker) {
+      load = QString("%1 %2/%3/%4")
+                 .arg(snapshot->final ? "末帧" : "后台")
+                 .arg(ba.worker->queued)
+                 .arg(ba.worker->running)
+                 .arg(ba.worker->result_ready);
+      if (ba.worker->last_completed)
+        details += "\n最近完成的 BA 任务墙钟耗时（含准备）：" +
+                   Value(ba.worker->last_completed->solve_ms, true, "ms", 1);
+    } else if (ba.mode == BackendOptimizationMode::kDisabled) {
+      load = "停用";
+    } else if (ba.mode == BackendOptimizationMode::kSynchronous) {
+      load = "同步";
+    }
+  }
+  const auto& history = snapshot->loop_history;
+  const auto last_loop = std::find_if(
+      history.rbegin(), history.rend(), [](const LoopEvent& event) {
+        return event.accepted && event.online_effect_frame >= 0 &&
+               event.enqueue_to_apply_ms >= 0;
+      });
+  if (last_loop != history.rend())
+    details += "\n近期在线回环从入队至生效：" +
+               Value(last_loop->enqueue_to_apply_ms, true, "ms", 1);
+  backend_tasks_->setText(load);
+  backend_tasks_->setToolTip(details);
+}
+
+void RuntimeWindow::Refresh() {
+  UpdateSaveState();
+  if (save_status_->toolTip() != save_status_->text())
+    save_status_->setToolTip(save_status_->text());
+  const auto usage = resource_sampler_.Sample();
+  resources_->setText(QString("%1 / %2").arg(
+      Value(usage.cpu_percent, usage.cpu_valid, "%", 1),
+      Value(usage.rss_mib, usage.memory_valid, "MiB", 1)));
+  resources_->setToolTip(
+      QString(
+          "CPU / RSS，含算法和界面线程；每秒采样，暂停时仍更新。\n"
+          "CPU 100%表示一个逻辑核心，多线程可超过100%。\nRSS驻留内存；峰值 %1")
+          .arg(Value(usage.peak_mib, usage.memory_valid, "MiB", 1)));
+  const auto state = controller_.State();
+  const auto snapshot = controller_.Latest();
+  run_->setEnabled(!state.finished && state.paused);
+  pause_->setEnabled(!state.finished && !state.paused);
+  step_->setEnabled(!state.finished && state.paused);
+  SetBadge(status_,
+           !state.error.empty() ? "运行失败"
+           : state.finished     ? "已完成"
+           : state.paused       ? "暂停"
+                                : "运行中",
+           !state.error.empty()              ? "error"
+           : state.paused && !state.finished ? "warning"
+                                             : "good");
+  status_->setToolTip(state.error.empty()
+                          ? QString("暂停在当前帧或优化迭代边界生效。")
+                          : QString::fromStdString(state.error));
+  if (!snapshot) {
+    if (displayed_) {
+      features_->SetSnapshot(nullptr);
+      stereo_->SetSnapshot(nullptr);
+      loop_match_view_->SetSnapshot(nullptr);
+      trajectory_->SetSnapshot(nullptr);
+    }
+    displayed_.reset();
+    UpdateDiagnostics(nullptr);
+    for (auto* label : {pose_, orientation_, localization_, frame_, statistics_,
+                        map_counts_, performance_})
+      label->setText("—");
+    motion_->setText("近 2 s 运动 · N/A");
+    speed_bar_->SetValue(0, 1.5, false);
+    displacement_bar_->SetValue(0, 2.0, false);
+    rotation_bar_->SetValue(0, 30.0, false);
+    loop_view_->SetSnapshot(nullptr);
+    SetBadge(tracking_, "等待图像");
+    SetBadge(accuracy_, "2 s RPE N/A");
+    translation_rmse_->setText("RMSE  N/A");
+    translation_->SetRmseSamples({});
+    translation_->SetSecondarySeries({}, {}, "°", QColor("#ff9f43"), 2);
+    phase_->setText("当前估计");
+    final_loop_comparison_->setText("待收尾补检");
+    phase_->setToolTip({});
+    progress_->setRange(0, 1);
+    for (auto* plot : {translation_, times_, ate_}) plot->SetSamples({});
+    progress_->setValue(0);
+    return;
+  }
+  if (displayed_ && snapshot->frame != displayed_->frame) ++renders_;
+  if (render_clock_.elapsed() >= 1000) {
+    render_fps_ = renders_ * 1000.0 / render_clock_.elapsed();
+    renders_ = 0;
+    render_clock_.restart();
+  }
+  const auto& current = *snapshot;
+  performance_->setText(QString("%1 ms / %2 FPS")
+                            .arg(current.frame_ms, 0, 'f', 1)
+                            .arg(current.compute_fps, 0, 'f', 1));
+  performance_->setToolTip(
+      QString("单帧耗时 / 计算 FPS；当前显示 %1 FPS。"
+              "\n计算 FPS 不含暂停、限速与显示评价。\n%2")
+          .arg(render_fps_, 0, 'f', 1)
+          .arg(QString::fromStdString(current.metrics.truth_status)));
+  if (snapshot == displayed_) return;
+  if (snapshot->generation != state.generation) return;
+  displayed_ = snapshot;
+  const auto& s = *snapshot;
+  UpdateDiagnostics(&s);
+  features_->SetSnapshot(snapshot);
+  stereo_->SetSnapshot(snapshot);
+  loop_match_view_->SetSnapshot(snapshot);
+  trajectory_->SetSnapshot(snapshot);
+  const auto phase = PhaseName(s);
+  phase_->setText(phase);
+  phase_->setToolTip(phase);
+  final_loop_comparison_->setText(FinalLoopText(s));
+  const auto& motion = s.motion;
+  pose_->setText(motion.pose_valid ? Coordinates(motion.position, 3) : "—");
+  orientation_->setText(motion.pose_valid ? Coordinates(motion.rpy_degrees, 2)
+                                          : "—");
+  motion_->setText(motion.interval_valid ? "近 2 s 运动" : "近 2 s 运动 · N/A");
+  displacement_bar_->SetValue(motion.displacement_m, 2.0,
+                              motion.interval_valid);
+  speed_bar_->SetValue(motion.speed_mps, 1.5, motion.interval_valid);
+  rotation_bar_->SetValue(motion.rotation_degrees, 30.0, motion.interval_valid);
+  loop_view_->SetSnapshot(snapshot);
+  localization_->setText(Drift(s));
+  const auto details = LocalizationDetails(s);
+  localization_->setToolTip("在线 map_from_odom 的平移与转角。\n" + details);
+  SetBadge(tracking_, s.relocalized ? "重定位" : TrackingName(s.tracking_state),
+           TrackingTone(s));
+  tracking_->setToolTip(details);
+  const bool rpe = s.metrics.pairs > 0;
+  const bool full = s.final && s.total == s.input_total;
+  const bool passed =
+      s.metrics.translation_cm < 2 && s.metrics.rotation_deg < 2;
+  const QString acceptance = !rpe               ? "2 s RPE N/A"
+                             : s.final && !full ? "RPE 截断"
+                             : !s.final
+                                 ? (passed ? "RPE 低于参考" : "RPE 达到参考")
+                             : passed ? "RPE 达标"
+                                      : "RPE 未达标";
+  SetBadge(accuracy_, acceptance,
+           full && rpe ? (passed ? "good" : "error") : "");
+  accuracy_->setToolTip(
+      QString("2 s RPE · %1 帧对。参考为 2 cm / 2°，完整序列结束后验收。")
+          .arg(s.metrics.pairs));
+  translation_rmse_->setText(
+      QString("平移 RMSE %1 · 旋转 RMSE %2")
+          .arg(Value(s.metrics.translation_cm, rpe, "cm"),
+               Value(s.metrics.rotation_deg, rpe, "°")));
+  translation_->SetSamples(s.metrics.translation_errors);
+  translation_->SetRmseSamples(s.metrics.translation_rmse);
+  translation_->SetSecondarySeries(s.metrics.rotation_errors,
+                                   s.metrics.rotation_rmse, "°",
+                                   QColor("#ff9f43"), 2);
+  ate_->SetSamples(s.metrics.ate);
+  times_->SetSamples(s.frame_times);
+  const QString ratio =
+      s.pose.inputs
+          ? QString::number(100.0 * s.pose.refined_inliers / s.pose.inputs, 'f',
+                            1) +
+                "%"
+          : "N/A";
+  frame_->setText(QString("%1/%2 · %3 s")
+                      .arg(s.frame + 1)
+                      .arg(s.total)
+                      .arg(s.seconds, 0, 'f', 1));
+  statistics_->setText(
+      QString("%1/%2 · %3").arg(s.tracked).arg(s.observations).arg(ratio));
+  map_counts_->setText(QString("%1/%2/%3")
+                           .arg(s.keyframes)
+                           .arg(s.landmarks)
+                           .arg(s.associations.keyframe_edges.size()));
+  map_counts_->setToolTip(
+      QString("关键帧 / 地图点 / 显示共视边。当前帧有 %1 条关联。")
+          .arg(s.associations.current_links));
+  statistics_->setToolTip(
+      QString("追踪数 / 观测数 · PnP 内点率\n双目 %1 · 新增 %2\nPnP %3 · "
+              "RANSAC %4 · 精化 %5\n状态 %6 · "
+              "真值覆盖 %7 帧\n内点率 = 精化内点 / PnP "
+              "输入\n追踪数：当前有效观测中连续跨帧保留的数量，不含本帧补点、剔"
+              "除及失跟点。")
+          .arg(s.stereo_matches)
+          .arg(s.new_points)
+          .arg(s.pose.inputs)
+          .arg(s.pose.ransac_inliers)
+          .arg(s.pose.refined_inliers)
+          .arg(QString::fromStdString(s.tracking_status))
+          .arg(s.metrics.covered));
+  progress_->setToolTip(
+      QString("帧 %1/%2 · %3").arg(s.frame + 1).arg(s.total).arg(phase));
+  if (s.phase == "final_loop_detection") {
+    progress_->setRange(0, s.stage_total);
+    progress_->setValue(s.stage_progress);
+  } else if (s.phase == "final_loop_optimization") {
+    progress_->setRange(0, 0);
+  } else {
+    progress_->setRange(0, s.total);
+    progress_->setValue(s.frame + 1);
+  }
+}
+}  // namespace keyframe

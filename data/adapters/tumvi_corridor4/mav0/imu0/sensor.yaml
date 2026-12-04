@@ -1,0 +1,6 @@
+T_BS:
+  data: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+gyroscope_noise_density: 0.00016
+accelerometer_noise_density: 0.0028
+gyroscope_random_walk: 2.2e-05
+accelerometer_random_walk: 0.00086

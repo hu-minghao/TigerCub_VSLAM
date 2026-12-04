@@ -1,0 +1,302 @@
+#include <cmath>
+#include <iostream>
+#include <stdexcept>
+
+#include "extras/vslam_keyframe_localization/local_ba_neighborhood.h"
+#include "extras/vslam_keyframe_localization/runtime_window.h"
+#include "extras/vslam_keyframe_localization/stereo_pipeline_config.h"
+namespace keyframe {
+int RunEuroc(int argc, char** argv) {
+  std::filesystem::path dataset, output = "results/extras/keyframe_euroc";
+  StereoConfig config;
+  bool gui = false;
+  for (int i = 1; i < argc; ++i) {
+    const std::string arg = argv[i];
+    auto value = [&]() -> std::string {
+      if (++i >= argc) throw std::runtime_error("Missing argument for " + arg);
+      return argv[i];
+    };
+    if (arg == "--help") {
+      std::cout
+          << "EuRoC offline stereo: --euroc-dir MAV0_DIR --output DIR\n"
+             "Options: --image-mode rectified|raw "
+             "--left-pixel-noise SU SV RHO "
+             "--right-pixel-noise SU SV RHO --inlier-confidence P "
+             "--features N --keyframe-gap N --ba-window N "
+             "--tracking-map-frames N --tracking-map-points N "
+             "--tracking-max-observations N --tracking-local-candidates N "
+             "--tracking-local-additions N --tracking-recovery-entries N "
+             "--tracking-pose-iterations N --tracking-refine-iterations N "
+             "--frontend-budget-ms MS "
+             "--local-ba-max-points N --local-ba-max-observations N "
+             "--local-ba-fixed-frames N "
+             "--ba-neighborhood legacy|temporal|covisibility "
+             "--ba-iterations N --global-iterations N --max-frames N "
+             "--no-ba --defer-local-ba --realtime-priority "
+             "--no-realtime-priority "
+             "--gui --no-gui "
+             "--baseline --dense-local-ba "
+             "--anchor-tracking "
+             "--multiview --model-multiview --photometric-stereo "
+             "--photometric-ba "
+             "--stereo-cycle --local-map "
+             "--cross-keyframe-landmarks --cross-keyframe-association "
+             "--async-loop-keyframe-stride N "
+             "--async-loop-max-queue-wait-ms MS --async-pgo-time-ms MS "
+             "--no-landmark-quality "
+             "--long-term-map-input FILE --long-term-fallback FILE "
+             "--long-term-keyframes N "
+             "--long-term-cache-mb MB --reclaim-retired-payloads "
+             "--async-correction-fast-path "
+             "--no-async-correction-fast-path "
+             "--async-correction-targeted-observers "
+             "--no-async-correction-targeted-observers "
+             "--frontend-threads N --backend-threads N --cv-threads N "
+             "--loop-features N "
+             "--map-vocabulary FILE "
+             "--profile-frontend "
+             "--record-online-odometry --record-optimization-stages "
+             "--loop-vocabulary FILE "
+             "--save-map --save-long-term-map --refine-map FILE --imu "
+             "--imu-constant-bias "
+             "--visual-sigma PIXELS --imu-stride N --gravity-sigma M_S2 "
+             "--imu-init --imu-stationary --imu-rounds N "
+             "--imu-solver auto|sparse|jacobi|cluster "
+             "--support-diagnostics\n";
+      return 0;
+    }
+    if (arg == "--baseline") {
+      config.realtime_priority = false;
+      config.anchor_tracking = false;
+      config.multiview_triangulation = false;
+      config.model_multiview = false;
+      config.photometric_stereo = false;
+      config.photometric_bundle = false;
+      config.dense_local_adjustment = false;
+      config.inertial_adjustment = false;
+      config.constant_inertial_bias = false;
+      config.inertial_initialization = false;
+      config.inertial_stationary = false;
+      config.async_loop_keyframe_stride.reset();
+      config.async_loop_max_queue_wait_ms.reset();
+      config.async_pgo_time_ms = 0;
+      config.async_correction_fast_path = true;
+      config.async_correction_targeted_observers = true;
+      config.frontend_threads = 4;
+      config.backend_threads = 2;
+      config.loop_features = 2000;
+      config.profile_frontend = false;
+      config.record_online_odometry = false;
+      config.map_vocabulary.clear();
+      config.stereo_temporal_cycle = false;
+      config.local_map_tracking = false;
+    } else if (arg == "--euroc-dir")
+      dataset = value();
+    else if (arg == "--image-mode") {
+      const auto mode = value();
+      if (mode == "rectified")
+        config.image_mode = StereoImageMode::kRectified;
+      else if (mode == "raw")
+        config.image_mode = StereoImageMode::kRawModel;
+      else
+        throw std::invalid_argument("Invalid --image-mode: " + mode);
+    } else if (arg == "--left-pixel-noise" || arg == "--right-pixel-noise") {
+      auto& noise = arg == "--left-pixel-noise" ? config.pixel_noise.left
+                                                : config.pixel_noise.right;
+      noise.sigma_u = std::stod(value());
+      noise.sigma_v = std::stod(value());
+      noise.correlation = std::stod(value());
+    } else if (arg == "--inlier-confidence")
+      config.pixel_noise.inlier_confidence = std::stod(value());
+    else if (arg == "--output")
+      output = value();
+    else if (arg == "--max-frames")
+      config.max_frames = std::stoi(value());
+    else if (arg == "--tracking-map-frames")
+      config.tracking_budget.max_frames = std::stoi(value());
+    else if (arg == "--tracking-map-points")
+      config.tracking_budget.max_points = std::stoi(value());
+    else if (arg == "--tracking-max-observations")
+      config.tracking_budget.max_observations = std::stoi(value());
+    else if (arg == "--tracking-local-candidates")
+      config.tracking_budget.max_local_candidates = std::stoi(value());
+    else if (arg == "--tracking-local-additions")
+      config.tracking_budget.max_local_additions = std::stoi(value());
+    else if (arg == "--tracking-recovery-entries")
+      config.tracking_budget.max_recovery_entries = std::stoi(value());
+    else if (arg == "--tracking-pose-iterations")
+      config.tracking_budget.pose_iterations = std::stoi(value());
+    else if (arg == "--tracking-refine-iterations")
+      config.tracking_budget.pose_refine_iterations = std::stoi(value());
+    else if (arg == "--frontend-budget-ms")
+      config.tracking_budget.soft_time_ms = std::stod(value());
+    else if (arg == "--local-ba-max-points")
+      config.local_ba_budget.max_points = std::stoi(value());
+    else if (arg == "--local-ba-max-observations")
+      config.local_ba_budget.max_observations = std::stoi(value());
+    else if (arg == "--local-ba-fixed-frames")
+      config.local_ba_budget.fixed_frames = std::stoi(value());
+    else if (arg == "--ba-neighborhood") {
+      if (i + 1 >= argc)
+        throw std::invalid_argument("Missing argument for --ba-neighborhood");
+      config.local_ba_budget.neighborhood = ParseLocalBaNeighborhood(value());
+    } else if (arg == "--features")
+      config.features = std::stoi(value());
+    else if (arg == "--keyframe-gap")
+      config.keyframe_gap = std::stoi(value());
+    else if (arg == "--ba-window")
+      config.ba_window = std::stoi(value());
+    else if (arg == "--ba-iterations")
+      config.ba_iterations = std::stoi(value());
+    else if (arg == "--global-iterations")
+      config.global_iterations = std::stoi(value());
+    else if (arg == "--no-ba") {
+      config.bundle_adjustment = false;
+    } else if (arg == "--realtime-priority")
+      config.realtime_priority = true;
+    else if (arg == "--no-realtime-priority")
+      config.realtime_priority = false;
+    else if (arg == "--defer-local-ba")
+      config.defer_local_ba = true;
+    else if (arg == "--no-global-ba" || arg == "--no-joint-ba") {
+      // Compatibility with scripts that explicitly disabled final BA.
+    } else if (arg == "--dense-local-ba")
+      config.dense_local_adjustment = true;
+    else if (arg == "--save-map")
+      config.save_map = true;
+    else if (arg == "--save-long-term-map")
+      config.save_long_term_map = true;
+    else if (arg == "--anchor-tracking")
+      config.anchor_tracking = true;
+    else if (arg == "--multiview")
+      config.multiview_triangulation = true;
+    else if (arg == "--model-multiview")
+      config.model_multiview = true;
+    else if (arg == "--photometric-stereo")
+      config.photometric_stereo = true;
+    else if (arg == "--photometric-ba")
+      config.photometric_bundle = true;
+    else if (arg == "--async-loop-keyframe-stride")
+      config.async_loop_keyframe_stride = std::stoi(value());
+    else if (arg == "--async-loop-max-queue-wait-ms")
+      config.async_loop_max_queue_wait_ms = std::stod(value());
+    else if (arg == "--async-pgo-time-ms")
+      config.async_pgo_time_ms = std::stod(value());
+    else if (arg == "--async-correction-fast-path")
+      config.async_correction_fast_path = true;
+    else if (arg == "--no-async-correction-fast-path")
+      config.async_correction_fast_path = false;
+    else if (arg == "--async-correction-targeted-observers")
+      config.async_correction_targeted_observers = true;
+    else if (arg == "--no-async-correction-targeted-observers")
+      config.async_correction_targeted_observers = false;
+    else if (arg == "--cv-threads")
+      config.cv_threads = std::stoi(value());
+    else if (arg == "--frontend-threads")
+      config.frontend_threads = std::stoi(value());
+    else if (arg == "--backend-threads")
+      config.backend_threads = std::stoi(value());
+    else if (arg == "--loop-features")
+      config.loop_features = std::stoi(value());
+    else if (arg == "--profile-frontend")
+      config.profile_frontend = true;
+    else if (arg == "--record-optimization-stages")
+      config.record_optimization_stages = true;
+    else if (arg == "--record-online-odometry")
+      config.record_online_odometry = true;
+    else if (arg == "--loop-vocabulary")
+      config.loop_vocabulary = value();
+    else if (arg == "--map-vocabulary")
+      config.map_vocabulary = value();
+    else if (arg == "--long-term-map-input")
+      config.long_term_map_input = value();
+    else if (arg == "--long-term-fallback")
+      config.long_term_fallback_input = value();
+    else if (arg == "--long-term-keyframes")
+      config.long_term_keyframes = std::stoul(value());
+    else if (arg == "--long-term-cache-mb")
+      config.long_term_cache_bytes =
+          static_cast<size_t>(std::stod(value()) * 1024 * 1024);
+    else if (arg == "--stereo-cycle")
+      config.stereo_temporal_cycle = true;
+    else if (arg == "--cross-keyframe-landmarks")
+      config.cross_keyframe_landmarks = true;
+    else if (arg == "--cross-keyframe-association")
+      config.cross_keyframe_association = true;
+    else if (arg == "--local-map")
+      config.local_map_tracking = true;
+    else if (arg == "--support-diagnostics")
+      config.support_diagnostics = true;
+    else if (arg == "--no-landmark-quality")
+      config.landmark_quality = false;
+    else if (arg == "--keyframe-lifecycle-eval")
+      config.keyframe_lifecycle_evaluation = true;
+    else if (arg == "--keyframe-lifecycle-apply-tracking")
+      config.keyframe_lifecycle_evaluation =
+          config.keyframe_lifecycle_apply_tracking = true;
+    else if (arg == "--keyframe-lifecycle-apply-local-ba")
+      config.keyframe_lifecycle_evaluation =
+          config.keyframe_lifecycle_apply_local_ba = true;
+    else if (arg == "--reclaim-retired-payloads")
+      config.reclaim_retired_payloads = true;
+    else if (arg == "--imu")
+      config.inertial_adjustment = true;
+    else if (arg == "--imu-constant-bias") {
+      config.constant_inertial_bias = true;
+      config.inertial_adjustment = true;
+    } else if (arg == "--visual-sigma")
+      config.visual_sigma = std::stod(value());
+    else if (arg == "--imu-init") {
+      config.inertial_initialization = true;
+      config.inertial_adjustment = true;
+    } else if (arg == "--imu-stationary") {
+      config.inertial_stationary = true;
+      config.inertial_adjustment = true;
+    } else if (arg == "--imu-rounds")
+      config.inertial_rounds = std::stoi(value());
+    else if (arg == "--imu-solver")
+      config.inertial_solver = value();
+    else if (arg == "--imu-stride")
+      config.inertial_stride = std::stoi(value());
+    else if (arg == "--gravity-sigma")
+      config.gravity_sigma = std::stod(value());
+    else if (arg == "--refine-map")
+      config.map_input = value();
+    else if (arg == "--gui")
+      gui = true;
+    else if (arg == "--no-gui")
+      gui = false;
+    else
+      throw std::runtime_error("Unknown EuRoC option: " + arg);
+  }
+  config = ValidateStereoPipelineConfig(config);
+  const int feature_target = EffectiveFeatureTarget(config);
+  if (dataset.empty() || feature_target < 100 || feature_target > 5000 ||
+      config.keyframe_gap < 1 || config.ba_window < 2 ||
+      config.ba_iterations < 1 || config.global_iterations < 1 ||
+      config.max_frames < 0 || config.frontend_threads < 1 ||
+      config.frontend_threads > 8 || config.backend_threads < 1 ||
+      config.backend_threads > 4 || config.loop_features < 500 ||
+      config.loop_features > 5000 || !std::isfinite(config.visual_sigma) ||
+      config.visual_sigma < .05 || config.visual_sigma > 5 ||
+      config.inertial_stride < 1 || config.inertial_stride > 40 ||
+      !std::isfinite(config.gravity_sigma) || config.gravity_sigma < 0 ||
+      config.gravity_sigma > .2 || config.inertial_rounds < 1 ||
+      config.inertial_rounds > 20 ||
+      (config.inertial_solver != "auto" && config.inertial_solver != "sparse" &&
+       config.inertial_solver != "jacobi" &&
+       config.inertial_solver != "cluster"))
+    throw std::runtime_error("Invalid EuRoC configuration");
+  if (config.support_diagnostics && !config.map_input.empty())
+    throw std::runtime_error(
+        "Support diagnostics are unavailable with --refine-map");
+  if (config.stereo_temporal_cycle && !config.map_input.empty())
+    throw std::runtime_error("Stereo cycle is unavailable with --refine-map");
+  if (config.record_online_odometry && !config.map_input.empty())
+    throw std::runtime_error(
+        "Online odometry is unavailable with --refine-map");
+  if (gui) return RunStereoWindow(argc, argv, dataset, output, config);
+  ProcessEuroc(dataset, output, config);
+  return 0;
+}
+}  // namespace keyframe

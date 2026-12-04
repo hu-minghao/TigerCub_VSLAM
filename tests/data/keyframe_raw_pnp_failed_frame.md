@@ -1,0 +1,9 @@
+# Captured raw fisheye tracking failure
+
+`keyframe_raw_pnp_failed_frame.bin` is an exact byte copy of the real production caller capture `3532-track-1201/before.bin`, from the 2026-11-19 raw stability prefix attempt 1. It contains all 22 original points/observations, with no truth data, point filtering, altered pixels, right coordinates, weights, or input pose. The capture wrapper remapped sorted original point IDs to dense archive IDs without changing observation order. A dummy empty keyframe 0 permits archive loading; candidate frame 1 retains the original frame 1201 input pose. The test calls actual `StereoOptimizer::Track` with these values.
+
+`keyframe_raw_pnp_context.txt` stores the actual full rig `StereoModelContext::canonicalRecord()` in a reversible `std::quoted` string wrapper (including the canonical record's trailing space), including both KB cameras and extrinsics. The test restores this record, checks its full calibration fingerprint, and binds the original measured coordinates to default raw observation noise. No external dataset, rectification or ground truth is required.
+
+Before the fix: 22 inputs, 19 EPNP-reported inliers, but only 14 actual stereo supports (prior: 1), so tracking returned false before Ceres. One independent ITERATIVE fit has 20 factory supports; after the fix the original full tracking chain retains and independently supports 20. Bound factory acceptance uses noise-whitened squared residuals and patch weights against chi-square thresholds; the legacy 2.5 argument is not a pixel gate here.
+
+Hash and exact-copy evidence: `experiments/stability-261119/raw1203/fixture-manifest.json`. Full original binding/exposure records remain in the diagnostic capture; the portable test rebinds identities, which do not enter projection/noise costs. Captured exposure values have no effect on this optimizer-only test.

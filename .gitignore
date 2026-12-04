@@ -1,0 +1,8 @@
+/build*/
+/results/
+/Testing/
+/_deps/
+__pycache__/
+*.pyc
+/CMakeUserPresets.json
+/data/adapters/*/mav0/cam*/data

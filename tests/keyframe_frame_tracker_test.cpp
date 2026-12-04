@@ -1,0 +1,288 @@
+#include <algorithm>
+#include <iostream>
+
+#include "extras/vslam_keyframe_localization/frame_tracker.h"
+#include "keyframe_frontend_fixture.h"
+#include "keyframe_seed_fixture.h"
+
+namespace {
+using namespace keyframe;
+using keyframe_test::Check;
+std::shared_ptr<const LocalMapSnapshot> Snapshot(
+    const FrameTracker& tracker, const std::vector<StereoFrame>& history,
+    const std::vector<Landmark>& points, const StereoFactorFactory& factory,
+    const StereoConfig& config) {
+  LocalMapToken token;
+  token.session = factory.session();
+  token.revision = history.size();
+  token.geometry_generation = 3;
+  token.calibration_version =
+      factory.geometry()->left().workingCalibrationVersion();
+  token.noise_version = factory.noise()->version();
+  std::vector<int> keyframes;
+  for (const auto& frame : history)
+    if (frame.keyframe) keyframes.push_back(frame.id);
+  if (!history.empty()) {
+    token.reference_frame = history.back().id;
+    token.reference_timestamp = history.back().timestamp;
+  }
+  return BuildLocalMapSnapshot({history, points, keyframes}, token,
+                               tracker.Requirements(config.tracking_budget),
+                               config.tracking_budget, factory);
+}
+void Sequence(const std::filesystem::path& root, StereoImageMode mode) {
+  EurocReader reader(root, mode);
+  StereoConfig config;
+  config.image_mode = mode;
+  config.stereo_temporal_cycle = true;
+  auto geometry = std::make_shared<const StereoObservationGeometry>(
+      reader.camera(), reader.physicalModel(), reader.model(),
+      reader.leftGeometry(), reader.rightGeometry());
+  auto noise = std::make_shared<const ObservationNoise>(
+      config.pixel_noise, mode == StereoImageMode::kRawModel
+                              ? "raw_sensor_pixel"
+                              : "rectified_pixel");
+  auto factory = std::make_shared<const StereoFactorFactory>(
+      reader.camera(), geometry, 7, noise);
+  ObservationPublisher publisher(7, geometry, noise);
+  FrameTracker tracker(
+      reader.camera(), config, nullptr,
+      mode == StereoImageMode::kRawModel ? reader.model() : nullptr, factory);
+  FrontendTelemetry telemetry(root, false);
+  const auto images = reader.Read(0);
+  std::vector<StereoFrame> history;
+  std::vector<Landmark> points;
+  const auto pending = tracker.Process(
+      {0, reader.timestamps()[0], images, {}},
+      Snapshot(tracker, history, points, *factory, config), {}, telemetry);
+  Check(!pending.tracking.pose_valid &&
+            pending.tracking.state == TrackingState::kInitializing &&
+            pending.tracking.map_version == 0 &&
+            pending.tracking.source_token &&
+            pending.tracking.source_token->session == factory->session(),
+        "first frame must wait for mapping support");
+  auto initial = pending.tracking.frame;
+  keyframe_test::InitializeFromSeeds(reader.camera(), factory,
+                                     tracker.frontend(), images, initial,
+                                     points, 600);
+  initial.keyframe = true;
+  publisher.Stamp(initial, .01, .01);
+  Check(initial.observations.size() >= 30, "initial stereo fixture support");
+  history.push_back(initial);
+  tracker.RememberTrackingCaches(images, history.back(), telemetry);
+  tracker.RememberRelocalizer(images, history.back(), telemetry);
+  auto snapshot = history;
+  auto point_snapshot = points;
+  FrameTrackingCallbacks callbacks;
+  callbacks.capture_candidates = true;
+  callbacks.prepare = [&](StereoFrame& frame) {
+    publisher.Stamp(frame, .01, .01);
+  };
+  auto result =
+      tracker.Process({1, reader.timestamps()[1], images, images},
+                      Snapshot(tracker, history, points, *factory, config),
+                      callbacks, telemetry);
+  Check(result.failure == FrameTrackingFailure::kNone &&
+            result.tracking.pose_valid && result.tracking.map_version == 1 &&
+            result.tracking.source_token &&
+            result.tracking.source_token->session == factory->session() &&
+            result.tracking.source_token->revision == 1 &&
+            result.tracking.source_token->geometry_generation == 3 &&
+            result.tracking.source_token->reference_frame == 0 &&
+            result.tracking.source_token->reference_timestamp ==
+                initial.timestamp &&
+            !result.tracking.frame.keyframe,
+        "actual tracking failed or leaked mapping state");
+  Check(result.tracking.quality.input_observations >= 30 &&
+            result.tracking.quality.retained_input_observations > 0 &&
+            result.tracking.quality.inlier_ratio &&
+            *result.tracking.quality.inlier_ratio <= 1 &&
+            result.cycle_statistics.right_tracks_attempted > 0,
+        "cohort or temporal-cycle evidence missing");
+  Check(!result.diagnostics.candidates.empty() &&
+            result.diagnostics.accepted.size() ==
+                result.tracking.frame.observations.size(),
+        "tracking diagnostics lost");
+  Check(history.size() == snapshot.size() &&
+            points.size() == point_snapshot.size(),
+        "tracking changed map sizes");
+  for (size_t i = 0; i < points.size(); ++i)
+    Check(points[i].position == point_snapshot[i].position,
+          "tracking changed map points");
+  for (size_t i = 0; i < initial.observations.size(); ++i)
+    Check(
+        history[0].observations[i].pixel == snapshot[0].observations[i].pixel &&
+            history[0].observations[i].binding ==
+                snapshot[0].observations[i].binding,
+        "tracking changed historical observations");
+  auto copy = result.tracking;
+  const auto lookup = [&](int point) { return points.at(point).position; };
+  auto warm = copy.frame;
+  PoseDiagnostics warm_diagnostics;
+  Check(tracker.optimizer().RefineTrackedWithPointLookup(warm, lookup,
+                                                         &warm_diagnostics) &&
+            warm_diagnostics.ransac_inliers == 0 &&
+            warm.observations.size() >= 15,
+        "A well-supported prior must take the warm refinement path");
+  auto fallback = copy.frame;
+  fallback.pose.translation.x() += 1.0;
+  auto cold = fallback;
+  PoseDiagnostics fallback_diagnostics, cold_diagnostics;
+  cv::setRNGSeed(7);
+  Check(tracker.optimizer().RefineTrackedWithPointLookup(fallback, lookup,
+                                                         &fallback_diagnostics),
+        "A weak prior must fall back to cold pose tracking");
+  cv::setRNGSeed(7);
+  Check(tracker.optimizer().TrackWithPointLookup(cold, lookup,
+                                                 &cold_diagnostics) &&
+            fallback_diagnostics.ransac_inliers > 0 &&
+            fallback_diagnostics.ransac_inliers ==
+                cold_diagnostics.ransac_inliers &&
+            fallback.pose.translation == cold.pose.translation &&
+            fallback.pose.rotation == cold.pose.rotation &&
+            fallback.observations.size() == cold.observations.size(),
+        "Cold fallback must match the usual robust tracker");
+  result.tracking.frame.observations.clear();
+  Check(copy.frame.observations.size() >= 30 &&
+            history[0].observations.size() == initial.observations.size(),
+        "tracking result aliases mutable frame storage");
+  const StereoImages blank{cv::Mat::zeros(images.left.size(), CV_8U),
+                           cv::Mat::zeros(images.right.size(), CV_8U)};
+  auto failed =
+      tracker.Process({1, reader.timestamps()[1], blank, images},
+                      Snapshot(tracker, history, points, *factory, config),
+                      callbacks, telemetry);
+  Check(failed.failure == FrameTrackingFailure::kTrackingAndRecovery &&
+            failed.tracking.state == TrackingState::kLost &&
+            failed.tracking.map_version == 1 && failed.tracking.source_token &&
+            failed.tracking.source_token->reference_frame == 0 &&
+            !failed.tracking.pose_valid &&
+            failed.error == "Tracking and relocalization failed at frame 1",
+        "failed tracking must return typed Lost result");
+  bool rejected = false;
+  try {
+    tracker.Process({1, reader.timestamps()[1], images, images},
+                    Snapshot(tracker, history, points, *factory, config), {},
+                    telemetry);
+  } catch (const std::invalid_argument&) {
+    rejected = true;
+  }
+  Check(rejected, "noninitial tracking requires prepare callback");
+  rejected = false;
+  try {
+    FrameTracker invalid(
+        reader.camera(), config, nullptr,
+        mode == StereoImageMode::kRawModel ? nullptr : reader.model(), factory);
+  } catch (const std::invalid_argument&) {
+    rejected = true;
+  }
+  Check(rejected, "tracker accepted inconsistent mode/context");
+}
+// Cache the full pre-BA frame, then prune observations as BA does. The index
+// must see the pruned frame, while anchor matching retains the earlier patches.
+void PhaseBehavior(const std::filesystem::path& root) {
+  EurocReader reader(root);
+  StereoConfig config;
+  auto geometry = std::make_shared<const StereoObservationGeometry>(
+      reader.camera(), reader.physicalModel(), reader.model(),
+      reader.leftGeometry(), reader.rightGeometry());
+  auto noise = std::make_shared<const ObservationNoise>(config.pixel_noise,
+                                                        "rectified_pixel");
+  auto factory = std::make_shared<const StereoFactorFactory>(
+      reader.camera(), geometry, 9, noise);
+  ObservationPublisher publisher(9, geometry, noise);
+  FrameTracker before(reader.camera(), config, nullptr, nullptr, factory);
+  FrameTracker after(reader.camera(), config, nullptr, nullptr, factory);
+  FrontendTelemetry telemetry(root, false);
+  const auto images = reader.Read(0);
+  StereoFrame full;
+  full.timestamp = reader.timestamps()[0];
+  full.keyframe = true;
+  std::vector<Landmark> points;
+  keyframe_test::InitializeFromSeeds(
+      reader.camera(), factory, before.frontend(), images, full, points, 600);
+  publisher.Stamp(full, .01, .01);
+  Check(full.observations.size() > 120, "phase fixture support");
+  before.RememberTrackingCaches(images, full, telemetry);
+  Check(before.relocalizer().ExportEntries().empty(),
+        "pre-BA cache phase must not index observations");
+  auto pruned = full;
+  pruned.observations.resize(80);
+  before.RememberRelocalizer(images, pruned, telemetry);
+  const auto indexed = before.relocalizer().ExportEntries();
+  Check(
+      indexed.size() == 1 && indexed[0].point_ids.size() >= 30 &&
+          std::all_of(indexed[0].point_ids.begin(), indexed[0].point_ids.end(),
+                      [](int id) { return id < 80; }),
+      "post-BA index retained pruned observations");
+  after.RememberTrackingCaches(images, pruned, telemetry);
+  std::vector<StereoFrame> history{pruned, full};
+  history[1].id = 1;
+  history[1].timestamp += 50000000;
+  publisher.Stamp(history[1], .01, .01);
+  FrameTrackingCallbacks callbacks;
+  callbacks.prepare = [&](StereoFrame& frame) {
+    publisher.Stamp(frame, .01, .01);
+  };
+  cv::setRNGSeed(7);
+  auto early =
+      before.Process({2, full.timestamp + 100000000, images, images},
+                     Snapshot(before, history, points, *factory, config),
+                     callbacks, telemetry);
+  cv::setRNGSeed(7);
+  auto late = after.Process({2, full.timestamp + 100000000, images, images},
+                            Snapshot(after, history, points, *factory, config),
+                            callbacks, telemetry);
+  Check(early.tracking.pose_valid && late.tracking.pose_valid,
+        "phase comparison failed to track");
+  int cached_after_pruning = 0;
+  for (const auto& o : early.tracking.frame.observations) {
+    if (o.point < 80) continue;
+    const auto it = std::find_if(
+        late.tracking.frame.observations.begin(),
+        late.tracking.frame.observations.end(),
+        [&](const Observation& other) { return other.point == o.point; });
+    if (it != late.tracking.frame.observations.end() && o.weight != it->weight)
+      ++cached_after_pruning;
+  }
+  Check(cached_after_pruning >= 10,
+        "post-BA index phase overwrote pre-BA anchor cache");
+
+  // Local-map additions get fresh groups after the last outer pose cohort.
+  config.anchor_tracking = false;
+  config.local_map_tracking = true;
+  FrameTracker local(reader.camera(), config, nullptr, nullptr, factory);
+  local.RememberTrackingCaches(images, full, telemetry);
+  history[0] = full;
+  history[1].observations.resize(80);
+  publisher.Stamp(history[1], .01, .01);
+  auto merged = local.Process(
+      {2, full.timestamp + 500000000, images, images},
+      Snapshot(local, history, points, *factory, config), callbacks, telemetry);
+  Check(merged.tracking.pose_valid && merged.local_map_observations >= 10 &&
+            merged.tracking.quality.final_observations >
+                merged.tracking.quality.input_observations &&
+            merged.tracking.quality.retained_input_observations <=
+                merged.tracking.quality.input_observations &&
+            merged.tracking.quality.inlier_ratio &&
+            *merged.tracking.quality.inlier_ratio <= 1,
+        "new local-map groups contaminated main pose cohort");
+}
+}  // namespace
+int main(int argc, char** argv) {
+  try {
+    Check(argc == 2, "root required");
+    keyframe_test::Fixture(argv[1]);
+    cv::setNumThreads(1);
+    for (auto mode :
+         {StereoImageMode::kRawModel, StereoImageMode::kRectified}) {
+      cv::setRNGSeed(7);
+      Sequence(argv[1], mode);
+    }
+    PhaseBehavior(argv[1]);
+    return 0;
+  } catch (const std::exception& e) {
+    std::cerr << e.what() << '\n';
+    return 1;
+  }
+}

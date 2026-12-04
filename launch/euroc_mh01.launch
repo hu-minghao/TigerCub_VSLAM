@@ -1,0 +1,22 @@
+<launch>
+  <arg name="bag" default=""/>
+  <arg name="play_bag" default="true"/>
+  <arg name="gui" default="true"/>
+  <arg name="frame_stride" default="2"/>
+  <arg name="output" default="/tmp/keyframe_vslam_euroc_mh01"/>
+  <arg name="camera_calibration"/>
+  <arg name="local_ba_window" default="5"/>
+
+  <param name="use_sim_time" value="true"/>
+
+  <node pkg="vslam_keyframe_localization" type="vslam_keyframe_localization"
+        name="vslam_keyframe_localization" output="screen"
+        args="--ros --euroc-mh01 --camera-calibration $(arg camera_calibration) --output $(arg output)">
+    <param name="gui" value="$(arg gui)"/>
+    <param name="frame_stride" value="$(arg frame_stride)"/>
+    <param name="local_ba_window" value="$(arg local_ba_window)"/>
+  </node>
+
+  <node if="$(arg play_bag)" pkg="rosbag" type="play" name="euroc_bag_player"
+        output="screen" args="--clock $(arg bag)"/>
+</launch>

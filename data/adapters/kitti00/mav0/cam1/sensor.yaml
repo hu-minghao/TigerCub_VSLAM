@@ -1,0 +1,10 @@
+sensor_type: camera
+camera_model: pinhole
+distortion_model: radial-tangential
+resolution: [1241, 376]
+intrinsics: [718.856, 718.856, 607.1928, 185.2157]
+distortion_coefficients: [0, 0, 0, 0]
+T_BS:
+  rows: 4
+  cols: 4
+  data: [1.0, 0.0, 0.0, 0.5371657188644179, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]

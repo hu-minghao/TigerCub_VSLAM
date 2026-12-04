@@ -1,0 +1,30 @@
+#ifndef VSLAM_EXTRAS_RUNTIME_METRICS_H_
+#define VSLAM_EXTRAS_RUNTIME_METRICS_H_
+#include <optional>
+
+#include "extras/vslam_keyframe_localization/runtime_data.h"
+namespace keyframe {
+inline constexpr int kRuntimeRpeIntervalSeconds = 2;
+
+// Evaluation-only object; the processing pipeline has no reference to it.
+class RuntimeEvaluator {
+ public:
+  explicit RuntimeEvaluator(const std::filesystem::path& dataset);
+  RuntimeMetrics Evaluate(const std::vector<RuntimePose>& estimates,
+                          bool restrict_to_reference_segments = false) const;
+
+ private:
+  struct TruthPose {
+    int64_t timestamp;
+    Vector3 position;
+    Eigen::Quaterniond rotation;
+  };
+  std::optional<TruthPose> Interpolate(int64_t timestamp) const;
+  std::vector<TruthPose> truth_;
+  std::optional<std::vector<std::pair<int64_t, int64_t>>> coverage_;
+  Matrix3 body_rotation_ = Matrix3::Identity();
+  Vector3 body_translation_ = Vector3::Zero();
+  std::string status_;
+};
+}  // namespace keyframe
+#endif

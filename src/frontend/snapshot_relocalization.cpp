@@ -1,0 +1,93 @@
+#include <algorithm>
+#include <unordered_set>
+
+#include "extras/vslam_keyframe_localization/local_map_snapshot.h"
+namespace keyframe {
+SnapshotRequirements Relocalizer::Requirements(size_t max_entries,
+                                               size_t max_observations) const {
+  SnapshotRequirements result;
+  std::unordered_set<int> points;
+  const size_t begin = entries_.size() - std::min(max_entries, entries_.size());
+  for (size_t i = entries_.size(); i > begin; --i) {
+    const auto& entry = entries_[i - 1];
+    result.host_frames.push_back(entry.frame_id);
+    const size_t count = std::min(max_observations, entry.point_ids.size());
+    for (size_t j = 0; j < count; ++j)
+      if (points.insert(entry.point_ids[j]).second)
+        result.point_ids.push_back(entry.point_ids[j]);
+  }
+  return result;
+}
+bool Relocalizer::Recover(const cv::Mat& image, StereoFrame& frame,
+                          const LocalMapSnapshot& snapshot,
+                          const StereoOptimizer& optimizer,
+                          const std::function<void(StereoFrame&)>& prepare,
+                          size_t max_entries) const {
+  if (!max_entries) return false;
+  std::vector<cv::KeyPoint> features;
+  cv::Mat descriptors;
+  orb_->detectAndCompute(image, cv::noArray(), features, descriptors);
+  if (descriptors.rows < 30) return false;
+  struct Candidate {
+    size_t entry;
+    std::vector<cv::DMatch> matches;
+  };
+  std::vector<Candidate> candidates;
+  const size_t begin = entries_.size() - std::min(max_entries, entries_.size());
+  cv::BFMatcher matcher(cv::NORM_HAMMING);
+  for (size_t i = begin; i < entries_.size(); ++i) {
+    const auto& entry = entries_[i];
+    const auto* host = snapshot.FindFrame(entry.frame_id);
+    if (!host || entry.descriptors.empty()) continue;
+    const size_t cap =
+        std::min(host->observations.size(), entry.point_ids.size());
+    if (cap < 30) continue;
+    std::vector<std::vector<cv::DMatch>> pairs;
+    matcher.knnMatch(entry.descriptors.rowRange(0, static_cast<int>(cap)),
+                     descriptors, pairs, 2);
+    Candidate candidate{i, {}};
+    std::unordered_set<int> points, pixels;
+    for (const auto& pair : pairs) {
+      if (pair.size() != 2 || pair[0].distance >= .75f * pair[1].distance ||
+          pair[0].distance >= 60)
+        continue;
+      const auto& match = pair[0];
+      const auto* point = snapshot.FindPoint(entry.point_ids[match.queryIdx]);
+      if (!point || points.count(point->canonical_id) ||
+          pixels.count(match.trainIdx))
+        continue;
+      points.insert(point->canonical_id);
+      pixels.insert(match.trainIdx);
+      candidate.matches.push_back(match);
+    }
+    candidates.push_back(std::move(candidate));
+  }
+  std::stable_sort(candidates.begin(), candidates.end(),
+                   [](const auto& a, const auto& b) {
+                     return a.matches.size() > b.matches.size();
+                   });
+  for (size_t rank = 0; rank < std::min<size_t>(10, candidates.size());
+       ++rank) {
+    const auto& candidate = candidates[rank];
+    if (candidate.matches.size() < 30) break;
+    const auto& entry = entries_[candidate.entry];
+    StereoFrame proposal = frame;
+    proposal.pose = snapshot.FindFrame(entry.frame_id)->pose;
+    proposal.observations.clear();
+    for (const auto& match : candidate.matches)
+      proposal.observations.push_back(
+          {snapshot.CanonicalPoint(entry.point_ids[match.queryIdx]),
+           features[match.trainIdx].pt, -1});
+    if (prepare) prepare(proposal);
+    if (optimizer.TrackWithPointLookup(
+            proposal, [&](int id) { return snapshot.Point(id); }) &&
+        proposal.observations.size() >= 30 &&
+        proposal.observations.size() >= .35 * candidate.matches.size()) {
+      frame = std::move(proposal);
+      frame.status = "relocalized";
+      return true;
+    }
+  }
+  return false;
+}
+}  // namespace keyframe

@@ -1,0 +1,243 @@
+#include "extras/vslam_keyframe_localization/stereo_run_summary.h"
+
+#include <cmath>
+#include <fstream>
+#include <iomanip>
+#include <locale>
+#include <stdexcept>
+
+#include "extras/vslam_keyframe_localization/local_ba_neighborhood.h"
+#include "extras/vslam_keyframe_localization/loop_bow.h"
+#include "extras/vslam_keyframe_localization/stereo_pipeline_config.h"
+
+namespace keyframe {
+namespace {
+void WritePixelNoise(std::ostream& out, const PixelNoiseConfig& config,
+                     const Eigen::Matrix2d& covariance) {
+  out << "{\"sigma_u\":" << config.sigma_u << ",\"sigma_v\":" << config.sigma_v
+      << ",\"correlation\":" << config.correlation << ",\"covariance\":[["
+      << covariance(0, 0) << ',' << covariance(0, 1) << "],["
+      << covariance(1, 0) << ',' << covariance(1, 1) << "]]}";
+}
+}  // namespace
+void WriteStereoRunSummary(const std::filesystem::path& output,
+                           const StereoRunSummaryContext& c) {
+  const auto& config = c.config;
+  const bool raw = config.image_mode == StereoImageMode::kRawModel;
+  const ObservationNoise noise(config.pixel_noise,
+                               raw ? "raw_sensor_pixel" : "rectified_pixel");
+  for (double value :
+       {c.seconds, c.camera.baseline, config.visual_sigma, config.gravity_sigma,
+        config.tracking_budget.soft_time_ms,
+        config.async_loop_max_queue_wait_ms.value_or(0.0),
+        config.async_pgo_time_ms, c.ordinary_refine_ms,
+        c.local_ba_schedule_statistics.drain_ms,
+        c.local_ba_statistics.maximum.selection_ms})
+    if (!std::isfinite(value))
+      throw std::invalid_argument("run manifest requires finite scalars");
+  std::ofstream summary(output / "run.json");
+  if (!summary) throw std::runtime_error("Cannot write run manifest");
+  summary.imbue(std::locale::classic());
+  summary << std::setprecision(17);
+  const int global_accepted =
+      c.async_session ? c.async_session->applied_corrections() : 0;
+  const AsyncLoopStatistics async_stats =
+      c.async_session ? c.async_session->Statistics() : AsyncLoopStatistics{};
+  summary << "{\"image_processing\":\"" << (raw ? "raw" : "rectified")
+          << "\",\"pose_frame\":\"physical_cam0\",\"state_pose_frame\":\""
+          << (raw ? "physical_cam0" : "rectified_cam0")
+          << "\",\"factor_kind\":\""
+          << (raw ? "model_pixel" : "rectified_stereo")
+          << "\",\"noise_version\":\"" << noise.version() << "\""
+          << ",\"session_id\":" << c.session;
+  summary << ",\"pixel_noise\":{\"domain\":\"" << noise.domain()
+          << "\",\"units\":\"working_image_pixels\",\"left\":";
+  WritePixelNoise(summary, config.pixel_noise.left,
+                  noise.BaseCovariance(false));
+  summary << ",\"right\":";
+  WritePixelNoise(summary, config.pixel_noise.right,
+                  noise.BaseCovariance(true));
+  summary << ",\"inlier_confidence\":" << config.pixel_noise.inlier_confidence
+          << ",\"patch_weight_convention\":\"sqrt_information_once\""
+          << ",\"stages\":[\"main_pose_tracking\",\"window_ba\",\"joint_ba\"";
+  if (!c.map_replayed) summary << ",\"local_map_refinement\"";
+  summary << ']'
+          << ",\"exclusions\":[\"ransac_seed\",\"imu\",\"photometric\","
+             "\"loop_specific\"";
+  if (c.map_replayed) summary << ",\"legacy_archive_local_map_refinement\"";
+  summary << "]}";
+  const auto& budget = config.tracking_budget;
+  summary << ",\"tracking_budget\":{\"max_frames\":" << budget.max_frames
+          << ",\"max_points\":" << budget.max_points
+          << ",\"max_observations\":" << budget.max_observations
+          << ",\"max_local_candidates\":" << budget.max_local_candidates
+          << ",\"max_local_additions\":" << budget.max_local_additions
+          << ",\"max_recovery_entries\":" << budget.max_recovery_entries
+          << ",\"pose_iterations\":" << budget.pose_iterations
+          << ",\"pose_refine_iterations\":" << budget.pose_refine_iterations
+          << ",\"soft_time_ms\":" << budget.soft_time_ms << "}";
+  const auto& lb = config.local_ba_budget;
+  const auto& stats = c.local_ba_statistics;
+  const auto& actual = stats.maximum;
+  summary << ",\"local_ba_budget\":{\"fixed_frames\":" << lb.fixed_frames
+          << ",\"max_points\":" << lb.max_points
+          << ",\"max_observations\":" << lb.max_observations
+          << ",\"max_solver_passes\":"
+          << (config.dense_local_adjustment ? 2 : 1)
+          << ",\"submitted\":" << stats.submitted
+          << ",\"applied\":" << stats.applied << ",\"busy\":" << stats.busy
+          << ",\"stale_rejected\":" << stats.stale_rejected
+          << ",\"skipped\":" << stats.skipped
+          << ",\"maximum_active_frames\":" << actual.active_frames
+          << ",\"maximum_fixed_frames\":" << actual.fixed_frames
+          << ",\"maximum_ordinary_frames\":" << actual.ordinary_frames
+          << ",\"maximum_points\":" << actual.points
+          << ",\"maximum_observations\":" << actual.observations
+          << ",\"maximum_scanned_frames\":" << actual.scanned_frames
+          << ",\"maximum_scanned_observations\":" << actual.scanned_observations
+          << ",\"maximum_iterations\":" << actual.iterations << "}";
+  summary << ",\"local_ba_neighborhood\":{\"mode\":\""
+          << LocalBaNeighborhoodName(lb.neighborhood)
+          << "\",\"candidate_frame_limit\":" << kLocalBaCandidateFrameLimit
+          << ",\"candidate_scan_limit\":" << kLocalBaCandidateScanLimit
+          << ",\"construction_scan_limit\":" << lb.max_observations
+          << ",\"maximum_candidate_frames\":" << actual.candidate_frames
+          << ",\"maximum_candidate_scans\":" << actual.candidate_scans
+          << ",\"maximum_active_scans\":" << actual.active_scans
+          << ",\"maximum_historical_scans\":" << actual.historical_scans
+          << ",\"maximum_historical_frames\":"
+          << stats.maximum_historical_frames
+          << ",\"maximum_historical_observations\":"
+          << actual.historical_observations
+          << ",\"maximum_historical_shared_points\":"
+          << actual.historical_shared_points
+          << ",\"maximum_selection_ms\":" << actual.selection_ms
+          << ",\"submitted_historical_observations\":"
+          << stats.submitted_historical_observations
+          << ",\"submitted_historical_shared_points\":"
+          << stats.submitted_historical_shared_points
+          << ",\"submitted_no_historical_constraint\":"
+          << stats.submitted_no_historical_constraint
+          << ",\"submitted_candidate_scan_truncated\":"
+          << stats.submitted_candidate_scan_truncated << "}";
+  const auto& schedule = c.local_ba_schedule_statistics;
+  const size_t pending = schedule.requested - schedule.submitted -
+                         schedule.superseded - schedule.skipped -
+                         schedule.cancelled;
+  summary << ",\"local_ba_schedule\":{\"enabled\":"
+          << (config.defer_local_ba ? "true" : "false")
+          << ",\"requested\":" << schedule.requested
+          << ",\"submitted\":" << schedule.submitted
+          << ",\"superseded\":" << schedule.superseded
+          << ",\"skipped\":" << schedule.skipped
+          << ",\"cancelled\":" << schedule.cancelled
+          << ",\"deferred\":" << schedule.deferred << ",\"pending\":" << pending
+          << ",\"drain_ms\":" << schedule.drain_ms << "}";
+  if (c.geometry) {
+    summary << ",\"source_calibration_fingerprint\":\""
+            << c.geometry->physicalModel()->fingerprint()
+            << "\",\"working_calibration_fingerprint\":\""
+            << c.geometry->workingModel()->fingerprint()
+            << "\",\"left_image_geometry_id\":\"" << c.geometry->left().id()
+            << "\",\"right_image_geometry_id\":\"" << c.geometry->right().id()
+            << "\",\"left_coordinate_domain\":\""
+            << (raw ? "raw_sensor_pixel" : "rectified_pixel")
+            << "\",\"right_coordinate_domain\":\""
+            << (raw ? "raw_sensor_pixel" : "rectified_pixel") << "\"";
+  }
+  summary
+      << ",\"completed\":true,\"frames\":" << c.frames
+      << ",\"keyframes\":" << c.keyframes << ",\"landmarks\":" << c.landmarks
+      << ",\"elapsed_s\":" << c.seconds
+      << ",\"features\":" << EffectiveFeatureTarget(config)
+      << ",\"support_diagnostics\":"
+      << (config.support_diagnostics ? "true" : "false")
+      << ",\"keyframe_gap\":" << config.keyframe_gap
+      << ",\"ba_window\":" << config.ba_window
+      << ",\"ba_iterations\":" << config.ba_iterations
+      << ",\"global_iterations\":" << config.global_iterations
+      << ",\"ordinary_refine_ms\":" << c.ordinary_refine_ms
+      << ",\"final_loop_refinement_committed\":"
+      << (c.final_loop_refinement_committed ? "true" : "false")
+      << ",\"local_ba\":" << (config.bundle_adjustment ? "true" : "false")
+      << ",\"local_map_tracking\":"
+      << (config.local_map_tracking ? "true" : "false")
+      << ",\"local_map_observations\":" << c.local_map_observations
+      << ",\"loop_closures\":" << global_accepted
+      << ",\"async_loop_closure\":" << (c.async_session ? "true" : "false")
+      << ",\"realtime_priority\":"
+      << (config.realtime_priority.value_or(false) ? "true" : "false")
+      << ",\"async_loop_keyframe_stride\":"
+      << config.async_loop_keyframe_stride.value_or(1)
+      << ",\"async_loop_max_queue_wait_ms\":"
+      << config.async_loop_max_queue_wait_ms.value_or(0.0)
+      << ",\"async_pgo_time_ms\":" << config.async_pgo_time_ms
+      << ",\"profile_frontend\":"
+      << (config.profile_frontend ? "true" : "false")
+      << ",\"record_optimization_stages\":"
+      << (config.record_optimization_stages ? "true" : "false")
+      << ",\"record_online_odometry\":"
+      << (config.record_online_odometry ? "true" : "false")
+      << ",\"async_queued_tasks\":" << async_stats.enqueued
+      << ",\"async_processed_tasks\":" << async_stats.processed
+      << ",\"async_applied_corrections\":"
+      << (c.async_session ? global_accepted : 0)
+      << ",\"async_epoch\":" << (c.async_session ? c.async_session->epoch() : 0)
+      << ",\"global_loop_closures_accepted\":" << global_accepted
+      << ",\"loop_vocabulary_version\":\""
+      << (c.async_session ? LoopVocabulary::Version() : "disabled")
+      << "\",\"loop_vocabulary_sha256\":\""
+      << (c.async_session ? c.async_session->vocabulary_sha256() : "") << '"'
+      << ",\"temporal_cycle\":{\"enabled\":"
+      << (config.stereo_temporal_cycle ? "true" : "false")
+      << ",\"right_tracks_attempted\":" << c.cycle_stats.right_tracks_attempted
+      << ",\"right_tracks_valid\":" << c.cycle_stats.right_tracks_valid
+      << ",\"unassessable_checks\":" << c.cycle_stats.unassessable_checks
+      << ",\"measurement_checks\":" << c.cycle_stats.measurement_checks
+      << ",\"rejection_events\":" << c.cycle_stats.rejection_events << '}'
+      << ",\"keyframe_lifecycle\":{\"enabled\":"
+      << (c.keyframe_lifecycle_evaluation ? "true" : "false")
+      << ",\"rows\":" << c.keyframe_lifecycle_statistics.rows
+      << ",\"evaluated\":" << c.keyframe_lifecycle_statistics.evaluated
+      << ",\"protected\":"
+      << c.keyframe_lifecycle_statistics.protected_candidates
+      << ",\"insufficient\":" << c.keyframe_lifecycle_statistics.insufficient
+      << ",\"retired\":" << c.keyframe_lifecycle_statistics.retired
+      << ",\"reclaimed_observations\":"
+      << c.keyframe_lifecycle_statistics.reclaimed_observations
+      << ",\"reclaimed_observation_bytes\":"
+      << c.keyframe_lifecycle_statistics.reclaimed_observation_bytes << '}'
+      << ",\"memory\":{\"relocalizer_bytes\":" << c.relocalizer_bytes << '}'
+      << ",\"dense_local_ba\":"
+      << (config.dense_local_adjustment ? "true" : "false")
+      << ",\"map_replayed\":" << (c.map_replayed ? "true" : "false")
+      << ",\"anchor_tracking\":" << (config.anchor_tracking ? "true" : "false")
+      << ",\"multiview\":"
+      << (config.multiview_triangulation ? "true" : "false")
+      << ",\"model_multiview\":" << (config.model_multiview ? "true" : "false")
+      << ",\"cross_keyframe_landmarks\":"
+      << (config.cross_keyframe_landmarks ? "true" : "false")
+      << ",\"cross_keyframe_association\":"
+      << (config.cross_keyframe_association ? "true" : "false")
+      << ",\"inertial_ba\":" << (config.inertial_adjustment ? "true" : "false")
+      << ",\"inertial_initialization\":"
+      << (config.inertial_initialization ? "true" : "false")
+      << ",\"inertial_stationary\":"
+      << (config.inertial_stationary ? "true" : "false")
+      << ",\"inertial_rounds\":" << config.inertial_rounds
+      << ",\"inertial_solver\":\"" << config.inertial_solver << '\"'
+      << ",\"visual_sigma_px\":" << config.visual_sigma
+      << ",\"photometric_stereo\":"
+      << (config.photometric_stereo ? "true" : "false")
+      << ",\"photometric_bundle\":"
+      << (config.photometric_bundle ? "true" : "false")
+      << ",\"inertial_stride\":" << config.inertial_stride
+      << ",\"gravity_magnitude_m_s2\":9.81"
+      << ",\"gravity_prior_sigma_m_s2\":" << config.gravity_sigma
+      << ",\"constant_inertial_bias\":"
+      << (config.constant_inertial_bias ? "true" : "false")
+      << ",\"stereo_baseline_m\":" << c.camera.baseline << "}\n";
+  summary.flush();
+  if (!summary) throw std::runtime_error("Cannot finish run manifest");
+}
+}  // namespace keyframe

@@ -1,0 +1,156 @@
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <locale>
+#include <opencv2/calib3d.hpp>
+#include <opencv2/imgcodecs.hpp>
+#include <opencv2/imgproc.hpp>
+#include <stdexcept>
+
+#include "extras/vslam_keyframe_localization/euroc.h"
+#include "extras/vslam_keyframe_localization/image_geometry.h"
+#include "extras/vslam_keyframe_localization/stereo_model_context.h"
+#include "keyframe_test_locale.h"
+
+namespace {
+void Check(bool value, const char* message) {
+  if (!value) throw std::runtime_error(message);
+}
+Eigen::Matrix4d CommonBody() {
+  Eigen::Matrix4d body = Eigen::Matrix4d::Identity();
+  body.topLeftCorner<3, 3>() =
+      Eigen::AngleAxisd(.23, keyframe::Vector3::UnitZ()).toRotationMatrix();
+  body.topRightCorner<3, 1>() = keyframe::Vector3(1.2, -.4, .7);
+  return body;
+}
+void WriteCamera(const std::filesystem::path& root, int index,
+                 const std::string& model) {
+  const auto directory = root / (index ? "cam1" : "cam0");
+  std::filesystem::create_directories(directory);
+  std::filesystem::remove(directory / "exposure.csv");
+  std::ofstream(directory / "data.csv") << "1000000000,1000000000.png\n";
+  Eigen::Matrix4d body = Eigen::Matrix4d::Identity();
+  if (index) {
+    body.topLeftCorner<3, 3>() =
+        (Eigen::AngleAxisd(.01, keyframe::Vector3::UnitY()) *
+         Eigen::AngleAxisd(.005, keyframe::Vector3::UnitZ()))
+            .toRotationMatrix();
+    body.topRightCorner<3, 1>() = keyframe::Vector3(.1, .002, -.001);
+  }
+  body = CommonBody() * body;
+  std::filesystem::create_directories(directory / "data");
+  cv::Mat image(480, 640, CV_8UC1);
+  for (int row = 0; row < image.rows; ++row)
+    for (int col = 0; col < image.cols; ++col)
+      image.at<unsigned char>(row, col) =
+          (col * 7 + row * 13 + index * 17 + ((row / 11 + col / 13) % 2) * 80) %
+          256;
+  Check(cv::imwrite((directory / "data/1000000000.png").string(), image),
+        "fixture image write failed");
+  std::ofstream stream(directory / "sensor.yaml");
+  stream.precision(17);
+  stream << "camera_model: pinhole\ndistortion_model: " << model
+         << "\nintrinsics: [400,405,320,240]\n"
+            "distortion_coefficients: [0.02,-0.005,0.0005,-0.0001]\n"
+            "resolution: [640,480]\nT_BS:\n  data: [";
+  for (int row = 0; row < 4; ++row)
+    for (int col = 0; col < 4; ++col)
+      stream << (row || col ? "," : "") << body(row, col);
+  stream << "]\n";
+}
+void RawInput(const std::filesystem::path& root) {
+  using namespace keyframe;
+  for (int side = 0; side < 2; ++side) WriteCamera(root, side, "equidistant");
+  EurocReader reader(root, StereoImageMode::kRawModel);
+  Check(reader.imageMode() == StereoImageMode::kRawModel &&
+            reader.model() == reader.physicalModel() &&
+            !reader.rectifiedModel(),
+        "raw selection/availability");
+  Check(reader.rectification().isIdentity() &&
+            reader.body_from_camera().isApprox(CommonBody()),
+        "raw physical frame");
+  auto images = reader.Read(0);
+  Check(images.left_exposure_seconds == 0 && images.right_exposure_seconds == 0,
+        "missing exposure");
+  for (int side = 0; side < 2; ++side) {
+    auto file = root / (side ? "cam1" : "cam0") / "data/1000000000.png";
+    auto expected = cv::imread(file.string(), cv::IMREAD_UNCHANGED);
+    Check(cv::norm(expected, side ? images.right : images.left, cv::NORM_INF) ==
+              0,
+          "raw pixels must be unchanged");
+    const auto& geometry =
+        side ? reader.rightGeometry() : reader.leftGeometry();
+    Eigen::Vector2d mapped;
+    Check(geometry.domain() == MeasurementDomain::kRawSensorPixel &&
+              geometry.cameraId() == static_cast<CameraId>(side) &&
+              geometry.sourceCameraId() == static_cast<CameraId>(side) &&
+              geometry.ToSourcePixel({320, 240}, mapped) &&
+              (mapped - Eigen::Vector2d(320, 240)).norm() < 1e-12,
+          "raw geometry identity");
+    cv::Mat wide(480, 640, CV_16UC1);
+    for (int y = 0; y < 480; ++y)
+      for (int x = 0; x < 640; ++x)
+        wide.at<uint16_t>(y, x) = static_cast<uint16_t>((y * 640 + x) * 13);
+    Check(cv::imwrite(file.string(), wide), "16bit fixture");
+    std::ofstream(root / (side ? "cam1" : "cam0") / "exposure.csv")
+        << "# response: linear\n1000000000,1234567\n";
+  }
+  EurocReader wide(root, StereoImageMode::kRawModel);
+  images = wide.Read(0);
+  Check(std::abs(images.left_exposure_seconds - .001234567) < 1e-15 &&
+            images.left_exposure_seconds == images.right_exposure_seconds,
+        "exposure seconds");
+  for (int y = 0; y < 480; ++y)
+    for (int x = 0; x < 640; ++x)
+      Check(images.left.at<unsigned char>(y, x) ==
+                (static_cast<uint16_t>((y * 640 + x) * 13) >> 8),
+            "16bit must truncate, not round");
+  for (const char* bad : {"# wrong\n1000000000,1\n", "# response: linear\n",
+                          "# response: linear\n1000000001,1\n",
+                          "# response: linear\n1000000000,0\n",
+                          "# response: linear\n1000000000,-1\n",
+                          "# response: linear\n1000000000,1.5\n",
+                          "# response: linear\n1000000000,1x\n",
+                          "# response: linear\n1000000000,1\n1000000000,1\n"}) {
+    std::ofstream(root / "cam0/exposure.csv") << bad;
+    bool threw = false;
+    try {
+      EurocReader invalid(root, StereoImageMode::kRawModel);
+    } catch (const std::runtime_error&) {
+      threw = true;
+    }
+    Check(threw, "strict exposure validation");
+  }
+}
+void MixedPhysicalModels(const std::filesystem::path& root) {
+  using namespace keyframe;
+  WriteCamera(root, 0, "equidistant");
+  WriteCamera(root, 1, "radial-tangential");
+  EurocReader raw(root, StereoImageMode::kRawModel);
+  Check(raw.model()->rig().left().calibration().projection ==
+                CameraProjection::kKannalaBrandt4 &&
+            raw.model()->rig().right().calibration().projection ==
+                CameraProjection::kRadTan,
+        "raw per-camera physical models must remain independent");
+  Check(!raw.Read(0).left.empty(), "mixed raw image read");
+  bool rejected = false;
+  try {
+    EurocReader rectified(root);
+  } catch (const std::runtime_error&) {
+    rejected = true;
+  }
+  Check(rejected, "rectified mixed-family rejection must remain");
+}
+
+}  // namespace
+int main(int argc, char** argv) {
+  try {
+    if (argc != 2) throw std::runtime_error("fixture path required");
+    RawInput(argv[1]);
+    MixedPhysicalModels(std::filesystem::path(argv[1]) / "mixed");
+    return 0;
+  } catch (const std::exception& e) {
+    std::cerr << e.what() << "\n";
+    return 1;
+  }
+}
