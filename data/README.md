@@ -17,14 +17,16 @@ ls "$MH01"/cam{0,1}/data.csv
 
 ### EuRoC Qt 演示短序列
 
-从解压后的 `mav0` 提取一段约 6 秒的双目数据。默认从配对帧下标 1040 开始，保留 120 对原图、两侧的原始纳秒时间戳与标定，以及这一时段附近的参考位姿。
+`data/demo/euroc_mh01/mav0` 随仓库提供，约 84 MiB，来自 Burri 等人的 EuRoC MAV 数据集 MH_01_easy。这里从配对帧下标 1040 开始截取了约 6 秒，保留 120 对原图、两侧的原始纳秒时间戳和标定，以及这一时段附近的参考位姿。ETH 将原始数据标为受版权保护、允许非商业使用，本短序列也按该条件提供。 [ETH 数据集与权利声明](https://doi.org/10.3929/ethz-b-000690084)
+
+如需从解压后的原始序列重新提取，可选一个新目录。
 
 ```bash
 MH01="$PWD/results/datasets/MH_01_easy/mav0"
-python3 scripts/prepare_euroc_demo.py "$MH01"
+python3 scripts/prepare_euroc_demo.py "$MH01" --output results/datasets/mh01_demo/mav0
 ```
 
-默认写入 `data/demo/euroc_mh01/mav0`，约 84 MiB。该目录保留为本地数据，不进入 Git 或 Docker 构建上下文。已有短序列时可直接播放，也可用 `--start`、`--frames` 和 `--output` 提取另一段。ETH 将数据标为受版权保护、允许非商业使用。 [ETH 数据权利声明](https://www.research-collection.ethz.ch/items/bcaf173e-5dac-484b-bc37-faf97a594f1f)
+可用 `--start` 和 `--frames` 提取另一段。使用 Docker 时，从宿主机挂载数据目录。
 
 ## KITTI 00
 
@@ -63,4 +65,4 @@ test -f "$corridor4/cam0/data/1520621175986840704.png" \
 
 ## 随仓库分发的素材
 
-`adapters/` 中的 KITTI 00 和 TUM VI corridor4 元数据来自上述数据集。仓库的两段演示视频和动图分别录制自 EuRoC MH_01 与 TUM VI corridor4 的 Qt 运行界面。素材和派生元数据的发布授权需按其来源分别确认。`assets/logo.png` 和 `data/` 下三张截图的来源与授权记录仍待补充。
+`adapters/` 中的 KITTI 00 和 TUM VI corridor4 元数据来自上述数据集。仓库的两段演示视频和动图分别录制自 EuRoC MH_01 与 TUM VI corridor4 的 Qt 运行界面。素材和派生元数据的发布授权需按其来源分别确认。`assets/tigercub-logo.png` 和 `data/` 下三张截图的来源与授权记录仍待补充。

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.png" alt="TigerCub VSLAM logo" width="128">
+  <img src="assets/tigercub-logo.png" alt="TigerCub VSLAM logo" width="128">
 </p>
 
 <h1 align="center">TigerCub VSLAM</h1>
@@ -69,7 +69,7 @@ cmake --build build-headless --target tiger_vslam -j2
 
 ### 2. 跑出第一条轨迹
 
-`data/demo/euroc_mh01/mav0` 是从 EuRoC MH_01_easy 截取的约 6 秒、120 对同步双目图像。完成[桌面构建](#桌面构建)后直接运行，窗口会打开并自动播放：
+`data/demo/euroc_mh01/mav0` 随仓库提供，从 EuRoC MH_01_easy 截取约 6 秒、120 对同步双目图像。完成[桌面构建](#桌面构建)后直接运行，窗口会打开并自动播放。
 
 ```bash
 ./build/extras/tiger_vslam \
@@ -79,7 +79,7 @@ cmake --build build-headless --target tiger_vslam -j2
 
 窗口左侧实时显示特征追踪和双目匹配，中间面板显示三维轨迹与稀疏地图。按空格暂停或继续；三维面板可用鼠标旋转缩放，右栏的「参考」开关显示真值轨迹。这段短序列在本工程上的 ATE 约为 **3 毫米**。
 
-`data/demo/` 被 `.gitignore` 忽略，首次运行若不存在，先按[数据准备说明](data/README.md#euroc-mh_01_easy)下载 MH_01_easy，再执行 `python3 scripts/prepare_euroc_demo.py <MH_01_easy>/mav0` 生成。把 `--gui --autoplay` 换成 `--no-gui` 即可无窗口运行，轨迹写入 `results/mh01_gui_demo/trajectory.tum`。
+把 `--gui --autoplay` 换成 `--no-gui` 即可无窗口运行，轨迹写入 `results/mh01_gui_demo/trajectory.tum`。随附 EuRoC 样例用于非商业演示，数据来源和重新提取命令见[数据准备说明](data/README.md#euroc-qt-演示短序列)。
 
 ### 3. 运行完整真实数据
 
