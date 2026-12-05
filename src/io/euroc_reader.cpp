@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cstdio>
 #include <fstream>
 #include <iterator>
 #include <limits>
@@ -128,14 +129,30 @@ StereoSequence::StereoSequence(const std::filesystem::path& directory,
     : image_mode_(mode) {
   const auto left = ImageList(directory / "cam0/data.csv");
   const auto right = ImageList(directory / "cam1/data.csv");
-  if (left.empty() || left != right)
-    throw std::runtime_error(
-        "Stereo images must have identical timestamps and filenames");
-  std::vector<std::string> names;
-  for (const auto& item : left) {
-    timestamps_.push_back(item.first);
-    names.push_back(item.second);
+  if (left.empty() || right.empty())
+    throw std::runtime_error("Stereo image lists are empty");
+  std::vector<std::string> left_names, right_names;
+  size_t left_index = 0, right_index = 0;
+  while (left_index < left.size() && right_index < right.size()) {
+    if (left[left_index].first < right[right_index].first) {
+      ++left_index;
+    } else if (right[right_index].first < left[left_index].first) {
+      ++right_index;
+    } else {
+      timestamps_.push_back(left[left_index].first);
+      left_names.push_back(left[left_index].second);
+      right_names.push_back(right[right_index].second);
+      ++left_index;
+      ++right_index;
+    }
   }
+  if (timestamps_.empty())
+    throw std::runtime_error("Stereo image lists have no timestamps in common");
+  if (timestamps_.size() != left.size() || timestamps_.size() != right.size())
+    std::fprintf(stderr,
+                 "[TigerVSLAM WARN] cam0/cam1 image lists differ; using %zu "
+                 "common frames (cam0=%zu, cam1=%zu)\n",
+                 timestamps_.size(), left.size(), right.size());
   const auto a = ReadCalibration(directory / "cam0/sensor.yaml");
   const auto b = ReadCalibration(directory / "cam1/sensor.yaml");
   Configure({PhysicalCalibration(a), PhysicalCalibration(b), a.body_from_camera,
@@ -147,12 +164,12 @@ StereoSequence::StereoSequence(const std::filesystem::path& directory,
   auto right_exposures =
       raw ? ReadRawExposures(directory / "cam1/exposure.csv", timestamps_)
           : std::vector<double>{};
-  loader_ = [directory, raw, size = a.size, names = std::move(names),
+  loader_ = [directory, raw, size = a.size, left_names = std::move(left_names),
+             right_names = std::move(right_names),
              left_exposures = std::move(left_exposures),
              right_exposures = std::move(right_exposures)](int index) {
-    const auto& name = names.at(index);
-    const auto left_path = directory / "cam0/data" / name;
-    const auto right_path = directory / "cam1/data" / name;
+    const auto left_path = directory / "cam0/data" / left_names.at(index);
+    const auto right_path = directory / "cam1/data" / right_names.at(index);
     if (raw)
       return StereoImages{
           ReadRawImage(left_path, size), ReadRawImage(right_path, size),

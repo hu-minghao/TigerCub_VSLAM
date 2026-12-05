@@ -244,12 +244,15 @@ int RunBag(ros::NodeHandle& node) {
   node.param<std::string>("log_level", verbosity, "info");
   double playback_rate, sync_tolerance_ms, image_rate;
   bool keep_alive, publish_clock, publish_images;
-  int map_stride;
+  int map_stride, pose_every;
   node.param("playback_rate", playback_rate, 1.0);
   node.param("sync_tolerance_ms", sync_tolerance_ms, 0.0);
   node.param("keep_alive", keep_alive, false);
   node.param("publish_clock", publish_clock, true);
   node.param("map_stride", map_stride, 10);
+  node.param("pose_every", pose_every, kDefaultPoseInterval);
+  if (pose_every < 0)
+    throw std::invalid_argument("pose_every must be a non-negative integer");
   node.param("publish_images", publish_images, true);
   node.param("image_rate", image_rate, 10.0);
   StereoConfig config;
@@ -338,7 +341,8 @@ int RunBag(ros::NodeHandle& node) {
   hooks.finished = [&](const auto& frames, const auto& points, const auto&) {
     visualizer.PublishMap(frames, points);
   };
-  RunLoggedStereo(&sequence, {}, output, config, level, std::move(hooks));
+  RunLoggedStereo(&sequence, {}, output, config, level, pose_every,
+                  std::move(hooks));
   if (keep_alive && ros::ok()) ros::spin();
   return 0;
 }

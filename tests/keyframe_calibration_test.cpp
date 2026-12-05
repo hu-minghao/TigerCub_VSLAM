@@ -326,6 +326,35 @@ void FisheyeRawAndRejection(const std::filesystem::path& directory) {
     }
   }
 }
+void MisalignedStereoLists(const std::filesystem::path& directory) {
+  WriteCamera(directory, 0, "radial-tangential");
+  WriteCamera(directory, 1, "radial-tangential");
+  {
+    std::ofstream stream(directory / "cam0/data.csv");
+    stream << "999999999,999999999.png\n1000000000,1000000000.png\n";
+  }
+  const keyframe::EurocReader reader(directory);
+  Check(reader.timestamps().size() == 1 &&
+            reader.timestamps().front() == 1000000000,
+        "misaligned stereo lists must intersect by timestamp");
+  const auto images = reader.Read(0);
+  Check(!images.left.empty() && !images.right.empty(),
+        "intersected frame must load both images");
+  {
+    std::ofstream stream(directory / "cam0/data.csv");
+    stream << "999999999,999999999.png\n";
+    std::ofstream other(directory / "cam1/data.csv");
+    other << "1000000000,1000000000.png\n";
+  }
+  bool rejected = false;
+  try {
+    keyframe::EurocReader no_common(directory);
+  } catch (const std::runtime_error& error) {
+    rejected = std::string(error.what()).find("no timestamps in common") !=
+               std::string::npos;
+  }
+  Check(rejected, "empty stereo intersection must be rejected");
+}
 }  // namespace
 int main(int argc, char** argv) {
   try {
@@ -333,6 +362,7 @@ int main(int argc, char** argv) {
     cv::setNumThreads(1);
     FisheyeRawAndRejection(std::filesystem::path(argv[1]) / "equidistant");
     PinholeRoundTrip(std::filesystem::path(argv[1]) / "radtan");
+    MisalignedStereoLists(std::filesystem::path(argv[1]) / "misaligned");
     std::cout
         << "Pinhole rectification and raw fisheye physical projection passed\n";
     return 0;

@@ -279,10 +279,9 @@ void RuntimeWindow::Refresh() {
     rotation_bar_->SetValue(0, 30.0, false);
     loop_view_->SetSnapshot(nullptr);
     SetBadge(tracking_, "等待图像");
-    SetBadge(accuracy_, "2 s RPE N/A");
     translation_rmse_->setText("RMSE  N/A");
     translation_->SetRmseSamples({});
-    translation_->SetSecondarySeries({}, {}, "°", QColor("#ff9f43"), 2);
+    translation_->SetSecondarySeries({}, {}, "°", QColor("#ff9f43"));
     phase_->setText("当前估计");
     final_loop_comparison_->setText("待收尾补检");
     phase_->setToolTip({});
@@ -336,20 +335,6 @@ void RuntimeWindow::Refresh() {
            TrackingTone(s));
   tracking_->setToolTip(details);
   const bool rpe = s.metrics.pairs > 0;
-  const bool full = s.final && s.total == s.input_total;
-  const bool passed =
-      s.metrics.translation_cm < 2 && s.metrics.rotation_deg < 2;
-  const QString acceptance = !rpe               ? "2 s RPE N/A"
-                             : s.final && !full ? "RPE 截断"
-                             : !s.final
-                                 ? (passed ? "RPE 低于参考" : "RPE 达到参考")
-                             : passed ? "RPE 达标"
-                                      : "RPE 未达标";
-  SetBadge(accuracy_, acceptance,
-           full && rpe ? (passed ? "good" : "error") : "");
-  accuracy_->setToolTip(
-      QString("2 s RPE · %1 帧对。参考为 2 cm / 2°，完整序列结束后验收。")
-          .arg(s.metrics.pairs));
   translation_rmse_->setText(
       QString("平移 RMSE %1 · 旋转 RMSE %2")
           .arg(Value(s.metrics.translation_cm, rpe, "cm"),
@@ -358,7 +343,7 @@ void RuntimeWindow::Refresh() {
   translation_->SetRmseSamples(s.metrics.translation_rmse);
   translation_->SetSecondarySeries(s.metrics.rotation_errors,
                                    s.metrics.rotation_rmse, "°",
-                                   QColor("#ff9f43"), 2);
+                                   QColor("#ff9f43"));
   ate_->SetSamples(s.metrics.ate);
   times_->SetSamples(s.frame_times);
   const QString ratio =

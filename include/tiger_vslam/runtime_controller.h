@@ -20,7 +20,8 @@ class RuntimeController {
   RuntimeController(std::filesystem::path dataset, std::filesystem::path output,
                     StereoConfig config,
                     std::shared_ptr<const StereoSequence> sequence = {},
-                    LogLevel log_level = LogLevel::kInfo);
+                    LogLevel log_level = LogLevel::kInfo,
+                    int pose_every = kDefaultPoseInterval);
   ~RuntimeController();
   StereoImageMode imageMode() const { return config_.image_mode; }
   void Run();
@@ -44,6 +45,7 @@ class RuntimeController {
   const StereoConfig config_;
   const std::shared_ptr<const StereoSequence> sequence_;
   const LogLevel log_level_;
+  const int pose_every_;
   mutable std::mutex mutex_;
   std::condition_variable wake_;
   bool stop_ = false, restart_ = false;

@@ -1,6 +1,7 @@
 build/
 build-*/
 results/
+data/demo/
 Testing/
 _deps/
 .git/

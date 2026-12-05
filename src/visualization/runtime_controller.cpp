@@ -42,12 +42,13 @@ void WriteMetrics(const std::filesystem::path& output,
 RuntimeController::RuntimeController(
     std::filesystem::path dataset, std::filesystem::path output,
     StereoConfig config, std::shared_ptr<const StereoSequence> sequence,
-    LogLevel log_level)
+    LogLevel log_level, int pose_every)
     : dataset_(std::move(dataset)),
       output_(std::move(output)),
       config_(ValidateStereoPipelineConfig(config)),
       sequence_(std::move(sequence)),
       log_level_(log_level),
+      pose_every_(pose_every),
       worker_(&RuntimeController::Worker, this) {}
 RuntimeController::~RuntimeController() {
   {
@@ -275,7 +276,7 @@ void RuntimeController::Worker() {
         Publish(snapshot);
       };
       RunLoggedStereo(sequence_.get(), dataset_, output_, config_, log_level_,
-                      std::move(hooks));
+                      pose_every_, std::move(hooks));
       std::lock_guard<std::mutex> lock(mutex_);
       if (!restart_) {
         state_.finished = true;

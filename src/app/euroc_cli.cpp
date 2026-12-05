@@ -1,8 +1,13 @@
+#include <charconv>
 #include <cmath>
+#include <fstream>
 #include <iostream>
+#include <opencv2/imgcodecs.hpp>
 #include <stdexcept>
+#include <thread>
 
 #include "tiger_vslam/local_ba_neighborhood.h"
+#include "tiger_vslam/observation_contract.h"
 #include "tiger_vslam/run_logging.h"
 #include "tiger_vslam/stereo_input.h"
 #ifdef VSLAM_WITH_QT_GUI
@@ -10,6 +15,38 @@
 #endif
 #include "tiger_vslam/stereo_pipeline_config.h"
 namespace keyframe {
+namespace {
+void WriteLiveFrame(const std::filesystem::path& directory,
+                    std::ostream& records, const StereoImages& images,
+                    const StereoFrame& frame, const FrameDiagnostics& diagnostics) {
+  if (!cv::imwrite((directory / (std::to_string(frame.id) + ".pgm")).string(),
+                   images.left))
+    throw std::runtime_error("Cannot write live preview image");
+  records << "{\"frame\":" << frame.id
+          << ",\"timestamp_ns\":" << frame.timestamp << ",\"xyz\":";
+  if (diagnostics.online_pose &&
+      diagnostics.online_pose->map_from_body.translation.allFinite()) {
+    const auto& xyz = diagnostics.online_pose->map_from_body.translation;
+    records << '[' << xyz.x() << ',' << xyz.y() << ',' << xyz.z() << ']';
+  } else {
+    records << "null";
+  }
+  records << ",\"tracks\":[";
+  bool first = true;
+  for (const auto& observation : frame.observations) {
+    const auto& pixel = observation.pixel;
+    if (!observation.binding || !std::isfinite(pixel.x) || !std::isfinite(pixel.y))
+      continue;
+    if (!first) records << ',';
+    records << '[' << observation.binding->track << ',' << pixel.x << ','
+            << pixel.y << ']';
+    first = false;
+  }
+  records << "]}\n" << std::flush;
+  if (!records) throw std::runtime_error("Cannot write live preview tracks");
+}
+}  // namespace
+
 int RunEuroc(int argc, char** argv) {
   std::filesystem::path dataset, output = "results/extras/keyframe_euroc";
   StereoConfig config;
@@ -17,7 +54,10 @@ int RunEuroc(int argc, char** argv) {
   StereoFolderInput folders;
   std::filesystem::path calibration;
   bool mode_explicit = false;
+  bool autoplay = false;
+  bool live_preview = false;
   LogLevel log_level = LogLevel::kInfo;
+  int pose_every = kDefaultPoseInterval;
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
     auto value = [&]() -> std::string {
@@ -31,6 +71,11 @@ int RunEuroc(int argc, char** argv) {
              "  --calibration FILE --left-dir DIR --right-dir DIR "
              "(--timestamps CSV | --fps FPS) --output DIR\n"
              "  --log-level debug|info|warning|error|off\n"
+             "  --pose-every N  Log a pose every N frames (default 20, "
+             "0 disables)\n"
+             "  --autoplay  Start playback when the --gui window opens\n"
+             "  --live-preview  Save live images and tracks (folder input "
+             "with --fps and --no-gui)\n"
              "Options: --image-mode rectified|raw "
              "--left-pixel-noise SU SV RHO "
              "--right-pixel-noise SU SV RHO --inlier-confidence P "
@@ -116,7 +161,14 @@ int RunEuroc(int argc, char** argv) {
       calibration = value();
     else if (arg == "--log-level")
       log_level = ParseLogLevel(value());
-    else if (arg == "--image-mode") {
+    else if (arg == "--pose-every") {
+      const auto interval = value();
+      const auto* end = interval.data() + interval.size();
+      const auto parsed = std::from_chars(interval.data(), end, pose_every);
+      if (parsed.ec != std::errc{} || parsed.ptr != end || pose_every < 0)
+        throw std::invalid_argument(
+            "--pose-every expects a non-negative integer");
+    } else if (arg == "--image-mode") {
       mode_explicit = true;
       const auto mode = value();
       if (mode == "rectified")
@@ -291,12 +343,23 @@ int RunEuroc(int argc, char** argv) {
       gui = true;
     else if (arg == "--no-gui")
       gui = false;
+    else if (arg == "--autoplay")
+      autoplay = true;
+    else if (arg == "--live-preview")
+      live_preview = true;
     else
       throw std::runtime_error("Unknown EuRoC option: " + arg);
   }
+  if (autoplay && !gui.value_or(false))
+    throw std::invalid_argument("--autoplay requires --gui");
   const bool folder_mode = !calibration.empty() || !folders.left.empty() ||
                            !folders.right.empty() ||
                            !folders.timestamps.empty() || folders.fps != 0;
+  if (live_preview &&
+      (!folder_mode || !std::isfinite(folders.fps) || folders.fps < 1 ||
+       gui != false || !config.map_input.empty()))
+    throw std::invalid_argument(
+        "--live-preview requires --no-gui and stereo folders with --fps >= 1");
   std::shared_ptr<const StereoSequence> sequence;
   if (folder_mode) {
     if (!dataset.empty() || calibration.empty() || folders.left.empty() ||
@@ -340,12 +403,32 @@ int RunEuroc(int argc, char** argv) {
 #ifdef VSLAM_WITH_QT_GUI
   if (gui.value_or(folder_mode))
     return RunStereoWindow(argc, argv, dataset, output, config, sequence,
-                           log_level);
+                           log_level, pose_every, autoplay);
 #else
   if (gui.value_or(false))
     throw std::runtime_error("TigerVSLAM was built without Qt. Use --no-gui.");
 #endif
-  RunLoggedStereo(sequence.get(), dataset, output, config, log_level);
+  PipelineHooks hooks;
+  std::ofstream records;
+  const auto preview_directory = output / "live";
+  if (live_preview) {
+    std::filesystem::create_directories(preview_directory);
+    records.open(preview_directory / "frames.jsonl");
+    if (!records) throw std::runtime_error("Cannot open live preview tracks");
+    using Clock = std::chrono::steady_clock;
+    const auto interval = std::chrono::duration_cast<Clock::duration>(
+        std::chrono::duration<double>(1.0 / folders.fps));
+    hooks.before_frame = [next = Clock::now(), interval]() mutable {
+      std::this_thread::sleep_until(next);
+      next = Clock::now() + interval;
+    };
+    hooks.frame_images = [&](const StereoImages& images, const StereoFrame& frame,
+                             const FrameDiagnostics& diagnostics) {
+      WriteLiveFrame(preview_directory, records, images, frame, diagnostics);
+    };
+  }
+  RunLoggedStereo(sequence.get(), dataset, output, config, log_level,
+                  pose_every, std::move(hooks));
   return 0;
 }
 }  // namespace keyframe

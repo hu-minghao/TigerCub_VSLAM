@@ -27,7 +27,8 @@ std::string JsonField(const std::string& json, const std::string& key) {
   const auto end = json.find_first_of(",}", value);
   return json.substr(value, end - value);
 }
-int Cli(const std::filesystem::path& input, const std::filesystem::path& out) {
+int Cli(const std::filesystem::path& input, const std::filesystem::path& out,
+        const std::string& pose_every = {}) {
   std::vector<std::string> args{"test",
                                 "--euroc-dir",
                                 input.string(),
@@ -41,9 +42,22 @@ int Cli(const std::filesystem::path& input, const std::filesystem::path& out) {
                                 "--no-global-ba",
                                 "--no-gui",
                                 "--record-optimization-stages"};
+  if (!pose_every.empty()) {
+    args.push_back("--pose-every");
+    args.push_back(pose_every);
+  }
   std::vector<char*> argv;
   for (auto& a : args) argv.push_back(a.data());
   return RunEuroc(argv.size(), argv.data());
+}
+std::vector<std::string> PoseLines(const std::filesystem::path& log) {
+  std::istringstream input(Text(log));
+  std::vector<std::string> poses;
+  std::string line;
+  while (std::getline(input, line))
+    if (line.find(" INFO pose ") != std::string::npos)
+      poses.push_back(std::move(line));
+  return poses;
 }
 std::vector<std::vector<std::string>> Csv(const std::filesystem::path& path) {
   std::istringstream input(Text(path));
@@ -243,6 +257,33 @@ int main(int argc, char** argv) {
     PhotometricStageOrder(root / "input", root / "photometric");
     Replay(root / "input", root / "archive");
     Check(Cli(root / "input", root / "enabled") == 0, "diagnostic CLI failed");
+    const auto default_poses = PoseLines(root / "enabled/run.log");
+    Check(default_poses.size() == 1 &&
+              default_poses[0].find("frame=0 ") != std::string::npos,
+          "default pose sampling must include the first frame");
+    Check(Cli(root / "input", root / "sampled_poses", "2") == 0,
+          "pose sampling CLI failed");
+    const auto poses = PoseLines(root / "sampled_poses/run.log");
+    Check(poses.size() == 2 && poses[0].find("frame=0 ") != std::string::npos &&
+              poses[1].find("frame=2 ") != std::string::npos &&
+              poses[1].find("timestamp_ns=") != std::string::npos &&
+              poses[1].find("tracking=") != std::string::npos &&
+              poses[1].find("map_xyz_m=[") != std::string::npos &&
+              poses[1].find("map_qxyzw=[") != std::string::npos,
+          "sampled pose logs must include position and orientation");
+    Check(Cli(root / "input", root / "silent_poses", "0") == 0 &&
+              PoseLines(root / "silent_poses/run.log").empty(),
+          "zero should disable pose logging");
+    for (const auto* invalid : {"-1", "2x", "999999999999"}) {
+      try {
+        Cli(root / "input", root / "invalid_poses", invalid);
+        Check(false, "invalid pose interval accepted");
+      } catch (const std::invalid_argument& error) {
+        Check(std::string(error.what()).find("--pose-every") !=
+                  std::string::npos,
+              "invalid pose interval reported as another error");
+      }
+    }
     for (const auto* stage : {"post_local_mapping"}) {
       const auto dir = root / "enabled/optimization_stages" / stage;
       const auto metadata = Text(dir / "stage.json");

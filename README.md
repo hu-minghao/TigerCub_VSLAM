@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="assets/logo.png" alt="TigerVSLAM 标志" width="128">
+  <img src="assets/logo.png" alt="TigerCub VSLAM logo" width="128">
 </p>
 
-<h1 align="center">TigerVSLAM · 斑斓 VSLAM</h1>
+<h1 align="center">TigerCub VSLAM</h1>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPLv3-blue.svg" alt="License: GPL-3.0"></a>
@@ -10,14 +10,98 @@
   <img src="https://img.shields.io/badge/build-CMake-064F8C.svg" alt="CMake">
 </p>
 
-TigerVSLAM 是一个基于传统多视图几何方法构建的双目视觉 SLAM 系统，采用异步前后端架构：
+TigerCub VSLAM 是一个基于传统多视图几何方法构建的双目视觉 SLAM 系统，采用异步前后端架构：
 
 - **前端**使用光流进行特征点追踪，支持矫正针孔双目与原始鱼眼双目两套成像模型。
 - **后端**异步执行局部 BA 与回环检测；序列结束后补检回环，只有在新增约束通过几何验证时才尝试联合优化关键帧位姿与地图点。
 
 程序提供 Qt 桌面界面、无界面批处理、旧版仿真入口和可选 ROS1 定位入口。
 
-本仓库主要用于对 VSLAM 感兴趣的同学学习与交流：欢迎提交 Issue 讨论算法、数据与工程实现，也欢迎通过 Pull Request 分享改进。
+本仓库面向希望学习、评估或集成双目 VSLAM 的开发者。提交反馈或改进前可查看[贡献指南](CONTRIBUTING.md)。
+
+## 快速开始
+
+克隆后从仓库根目录执行以下命令。示例使用 Ubuntu 22.04（x86-64）和本地生成的双目序列。
+
+### 1. 安装依赖并编译
+
+```bash
+sudo apt update
+sudo apt install -y build-essential cmake git ca-certificates python3 \
+  libeigen3-dev libopencv-dev libceres-dev libyaml-cpp-dev
+
+CMAKE_BUILD_PARALLEL_LEVEL=2 bash scripts/install_fbow.sh "$PWD/_deps/fbow"
+```
+
+**一键编译。** 仓库提供 `scripts/build_all.sh`，自动完成 FBoW 编译、CMake 配置与构建，默认同时生成桌面版和无界面版：
+
+```bash
+bash scripts/build_all.sh                  # 桌面版 build/ + 无界面版 build-headless/
+bash scripts/build_all.sh --install-deps   # 顺带用 apt 安装系统依赖
+bash scripts/build_all.sh --gui -j8        # 只构建桌面版
+bash scripts/build_all.sh --headless --clean  # 干净重建无界面版
+```
+
+`bash scripts/build_all.sh --help` 可查看全部选项。下面是手动分步命令，便于按需裁剪。
+
+#### 桌面构建
+
+想实时观看图像追踪和三维轨迹时，选择桌面构建。
+
+```bash
+sudo apt install -y qtbase5-dev libopencv-contrib-dev libfreetype-dev libharfbuzz-dev
+cmake -S . -B build -DCMAKE_PREFIX_PATH="$PWD/_deps/fbow" \
+  -DBUILD_TESTING=OFF -DVSLAM_ENABLE_QT_GUI=ON \
+  -DVSLAM_ENABLE_LEGACY=OFF -DVSLAM_ENABLE_ROS=OFF
+cmake --build build --target tiger_vslam -j2
+```
+
+#### 无界面构建
+
+需要在服务器运行或只导出轨迹时，选择无界面构建。
+
+```bash
+cmake -S . -B build-headless -DCMAKE_PREFIX_PATH="$PWD/_deps/fbow" \
+  -DBUILD_TESTING=OFF -DVSLAM_ENABLE_QT_GUI=OFF \
+  -DVSLAM_ENABLE_LEGACY=OFF -DVSLAM_ENABLE_ROS=OFF -DVSLAM_ENABLE_FBOW=ON
+cmake --build build-headless --target tiger_vslam -j2
+```
+
+### 2. 跑出第一条轨迹
+
+`data/demo/euroc_mh01/mav0` 是从 EuRoC MH_01_easy 截取的约 6 秒、120 对同步双目图像。完成[桌面构建](#桌面构建)后直接运行，窗口会打开并自动播放：
+
+```bash
+./build/extras/tiger_vslam \
+  --euroc-dir data/demo/euroc_mh01/mav0 --output results/mh01_gui_demo \
+  --image-mode rectified --stereo-cycle --gui --autoplay
+```
+
+窗口左侧实时显示特征追踪和双目匹配，中间面板显示三维轨迹与稀疏地图。按空格暂停或继续；三维面板可用鼠标旋转缩放，右栏的「参考」开关显示真值轨迹。这段短序列在本工程上的 ATE 约为 **3 毫米**。
+
+`data/demo/` 被 `.gitignore` 忽略，首次运行若不存在，先按[数据准备说明](data/README.md#euroc-mh_01_easy)下载 MH_01_easy，再执行 `python3 scripts/prepare_euroc_demo.py <MH_01_easy>/mav0` 生成。把 `--gui --autoplay` 换成 `--no-gui` 即可无窗口运行，轨迹写入 `results/mh01_gui_demo/trajectory.tum`。
+
+### 3. 运行完整真实数据
+
+按[数据准备说明](data/README.md#euroc-mh_01_easy)下载并解压完整的 EuRoC MH_01_easy。
+
+**桌面实时。** 用桌面构建观看整段序列：
+
+```bash
+MH01="$PWD/results/datasets/MH_01_easy/mav0"
+./build/extras/tiger_vslam \
+  --euroc-dir "$MH01" --output results/mh01 \
+  --image-mode rectified --stereo-cycle --gui
+```
+
+**无界面批处理。** 用 `build-headless` 处理，显示终端进度与位姿，并在 `results/mh01_smoke/trajectory.tum` 保存轨迹。去掉 `--max-frames 120` 可运行全序列。
+
+```bash
+MH01="$PWD/results/datasets/MH_01_easy/mav0"
+./build-headless/extras/tiger_vslam \
+  --euroc-dir "$MH01" --output results/mh01_smoke \
+  --image-mode rectified --stereo-cycle --max-frames 120 --no-gui
+```
 
 ## 运行演示
 
@@ -44,38 +128,13 @@ TigerVSLAM 是一个基于传统多视图几何方法构建的双目视觉 SLAM 
 
 ¹ KITTI 00 预设在该次运行中没有形成有效的 2 秒真值帧对，因此只报告 ATE。TUM VI corridor4 的真值仅覆盖部分轨迹段，未列入整体精度对比。
 
-## 快速开始
-
-在本工程根目录执行以下命令。已有 `build/` 目录时可以继续使用其中的 CMake 配置。
-
-```bash
-cmake -S . -B build
-cmake --build build --target tiger_vslam -j4
-```
-
-可执行文件位于 `build/extras/tiger_vslam`。没有数据集时可用 `./build/extras/tiger_vslam --help` 查看全部命令行选项。下面是使用 EuRoC MH_01 前 120 帧快速验证图像读取、跟踪、建图及轨迹输出的示例。数据集需自行下载并解压，将其中的 `mav0` 目录路径传给 `--euroc-dir`。
-
-```bash
-MH01=/path/to/MH_01_easy/mav0
-./build/extras/tiger_vslam \
-  --euroc-dir "$MH01" --output results/mh01_smoke \
-  --image-mode rectified --stereo-cycle --max-frames 120 --no-gui
-```
-
-### 构建依赖
-
-需要 CMake 3.16+、C++17 编译器、Eigen 3.3+、OpenCV 4（含 FreeType）、Ceres、Qt 5.12+ Widgets、Pangolin、OpenGL 和线程库。默认建图还需要 FBoW 0.0.1，且 CMake 包须导出 `fbow::fbow` 目标（例如 [OpenVSLAM-Community/FBoW](https://github.com/OpenVSLAM-Community/FBoW)）。依赖安装在自定义前缀时，用 `-DCMAKE_PREFIX_PATH` 指定。中文界面使用系统 CJK 字体。
-
-| CMake 选项 | 用途 |
-| --- | --- |
-| `BUILD_TESTING` | 默认开启。仅构建应用时可用 `-DBUILD_TESTING=OFF` |
-| `VSLAM_EUROC_MAV0_DIR` | 指定 MH_01 的 `mav0` 目录，加入真实数据测试 |
-| `VSLAM_ENABLE_FBOW` | 默认开启。关闭后可构建不依赖词典的旧版入口和相关组件 |
-| `VSLAM_ENABLE_ROS` | 默认关闭。有 ROS1/catkin 环境时可开启可选定位节点 |
-
 ## 数据集与 GUI
 
 以下命令从本工程根目录运行。EuRoC 直接读取外部 `mav0`。KITTI 00 和 corridor4 使用工程内的适配元数据，图像目录需自行准备并通过链接接入。更换数据位置时，按[数据与词典说明](data/README.md)更新路径或链接。
+
+Qt 界面使用[桌面构建](#桌面构建)，需要 Qt 5.12+ Widgets 和带 FreeType 的 OpenCV。
+
+旧版仿真可通过 `-DVSLAM_ENABLE_LEGACY=ON` 构建，需要另装 Pangolin 和 OpenGL。任何自定义依赖前缀都可以通过 `CMAKE_PREFIX_PATH` 传给 CMake。常规双目建图需要 FBoW 0.0.1，且该包须导出 `fbow::fbow` 目标。安装脚本固定使用 [OpenVSLAM-Community/FBoW](https://github.com/OpenVSLAM-Community/FBoW)。
 
 ### EuRoC MH_01 · 矫正针孔
 
@@ -102,30 +161,30 @@ MH01=/path/to/MH_01_easy/mav0
   --image-mode raw --anchor-tracking --stereo-cycle --gui
 ```
 
-GUI 启动后处于暂停状态。点击「运行」或按空格开始，空格也可暂停和继续。三维面板左侧的「参考」开关控制真值轨迹显示，右上角「适配视图」会退出跟随模式并适配整段轨迹。右栏显示位姿质量、局部 BA 负载、前端等待和收尾回环优化前后的精度变化。真值只用于可视化和评估。
+GUI 默认暂停。点击「运行」或按空格开始，空格也可暂停和继续。添加 `--autoplay` 可在窗口打开时自动播放。三维面板左侧的「参考」开关控制真值轨迹显示，右上角「适配视图」会退出跟随模式并适配整段轨迹。右栏显示位姿质量、局部 BA 负载、前端等待和收尾回环优化前后的精度变化。真值只用于可视化和评估。
 
 将 `--gui` 改为 `--no-gui` 可直接运行。追加 `--max-frames 120` 可做短序列检查，追加 `--profile-frontend` 可记录分阶段耗时。常规双目建图启动时按 `--loop-vocabulary FILE`、环境变量 `VSLAM_LOOP_VOCABULARY`、相对路径 `data/vocabulary/orb_vocab.fbow` 的顺序查找词典。从其他工作目录启动时，可显式传入词典的绝对路径。
 
-## 双目图像文件夹
+## 运行自己的双目数据
 
-使用一份相机 YAML，加左右图像目录和时间基准。默认构建包含 Qt，文件夹模式启动现有调试窗口，按空格运行。
+准备同步的左、右图像，给同一时刻的两张图起相同的文件名。准备与图像分辨率和镜头模型一致的双目标定，以及一份纳秒时间戳表。固定帧率的序列也可以直接传实际帧率。
 
 ```bash
 ./build/extras/tiger_vslam \
-  --calibration config/mh01_stereo.yaml \
+  --calibration /path/to/stereo.yaml \
   --left-dir /path/to/left --right-dir /path/to/right \
-  --timestamps /path/to/stereo.csv --output results/folders --gui --stereo-cycle
+  --timestamps /path/to/stereo.csv --output results/my_stereo \
+  --max-frames 120 --stereo-cycle --gui --autoplay
 ```
 
-时间戳表使用 `timestamp_ns,filename` 两列，文件名应在左右目录中都存在，时间戳严格递增。只有固定帧率时，使用 `--fps 20`，左右目录按同名文件配对并按文件名字典序读取，帧编号应补齐前导零。鱼眼示例标定见 [corridor4](config/corridor4_stereo.yaml)。YAML 的 `T_body_from_cam0` 和 `T_body_from_cam1` 将相机坐标转换到机体坐标，配置按四行四列填写，也兼容旧版按行展开的一维外参。
-
-加 `--no-gui` 可批处理。使用 `-DVSLAM_ENABLE_QT_GUI=OFF -DVSLAM_ENABLE_LEGACY=OFF` 构建时，图像文件夹、EuRoC 和算法库可在没有 Qt 或 Pangolin 的环境使用。
+无界面运行使用 `build-headless/extras/tiger_vslam`，把 `--gui --autoplay` 换成 `--no-gui`。[自有双目数据指南](docs/getting-started/own-stereo-data.md)有目录示例、时间戳 CSV、标定 YAML 模板，以及针孔与鱼眼的运行设置。
 
 ## ROS1 双目 bag 与 RViz
 
 ```bash
 source /opt/ros/noetic/setup.bash
-cmake -S . -B build-ros -DVSLAM_ENABLE_ROS=ON -DVSLAM_ENABLE_QT_GUI=OFF \
+cmake -S . -B build-ros -DCMAKE_PREFIX_PATH="$PWD/_deps/fbow;/opt/ros/noetic" \
+  -DBUILD_TESTING=OFF -DVSLAM_ENABLE_ROS=ON -DVSLAM_ENABLE_QT_GUI=OFF \
   -DVSLAM_ENABLE_LEGACY=OFF
 cmake --build build-ros --target tiger_vslam_ros -j4
 source build-ros/devel/setup.bash
@@ -160,51 +219,76 @@ roslaunch tiger_vslam tiger_vslam_kitti00.launch \
 
 预设使用 `/camera/left/image_raw` 和 `/camera/right/image_raw`，以及 [KITTI 00 左右灰度相机标定](config/kitti00_stereo.yaml)。输出位姿以物理左相机为机体参考系。RViz 使用上述通用预设，可照常显示诊断图像和地图。其他序列可用通用启动文件，传入该序列对应的标定和话题。
 
-若 `kitti_00.bag` 的第一对图像记录时间为 0，Noetic C++ rosbag 读取器会跳过它，此时该示例 bag 从 0.103735900 s 开始处理，指数得到 4540 对图像。其余图像保留原始消息头时间戳。可用 `max_frames:=120 rviz:=false playback_rate:=0` 做无界面短测。
+若 `kitti_00.bag` 的第一对图像记录时间为 0，Noetic C++ rosbag 读取器会跳过它，此时该示例 bag 从 0.103735900 s 开始处理，共得到 4540 对图像。其余图像保留原始消息头时间戳。可用 `max_frames:=120 rviz:=false playback_rate:=0` 做无界面短测。
 
 ## Docker
 
-仓库根目录提供 `Dockerfile`，镜像内已编译 TigerVSLAM、FBoW、Qt 界面及运行依赖，可直接挂载数据集运行。
+仓库根目录提供 `Dockerfile`，镜像内已编译 TigerCub VSLAM、FBoW、Qt 界面及运行依赖，可直接挂载数据集运行。
 
 ```bash
 docker build -t tiger-vslam .
 ```
 
-无界面运行（将数据集目录挂载进容器）：
+设置 `MH01` 为包含 `mav0` 的序列目录。数据集以只读方式挂载，输出写入宿主机的 `results/`。
 
 ```bash
+MH01=/path/to/MH_01_easy
+mkdir -p results
 docker run --rm \
-  -v /path/to/MH_01_easy:/data/MH_01_easy:ro \
+  -v "$MH01:/data/MH_01_easy:ro" \
+  -v "$PWD/results:/results" \
   tiger-vslam \
   --euroc-dir /data/MH_01_easy/mav0 \
-  --output /tmp/mh01 --image-mode rectified --stereo-cycle --no-gui
+  --output /results/mh01 --image-mode rectified --stereo-cycle --max-frames 120 --no-gui
 ```
 
-原始鱼眼序列：
+原始鱼眼运行使用解压后的 TUM VI 序列目录。
 
 ```bash
+CORRIDOR4=/path/to/dataset-corridor4_512_16
+mkdir -p results
 docker run --rm \
-  -v /path/to/corridor4:/data/corridor4:ro \
+  -v "$CORRIDOR4:/data/corridor4:ro" \
+  -v "$PWD/results:/results" \
   tiger-vslam \
   --euroc-dir /data/corridor4/mav0 \
-  --output /tmp/corridor4 --image-mode raw --anchor-tracking --stereo-cycle --no-gui
+  --output /results/corridor4 --image-mode raw --anchor-tracking --stereo-cycle --no-gui
 ```
 
-在 Linux 主机上运行 GUI，需要转发 X11：
+在 Linux 主机上通过 X11 运行 GUI 时，挂载当前会话的 Xauthority 文件。
 
 ```bash
-xhost +local:docker
-docker run --rm -e DISPLAY -v /tmp/.X11-unix:/tmp/.X11-unix \
-  -v /path/to/MH_01_easy:/data/MH_01_easy:ro \
+docker run --rm --hostname "$(hostname)" -e DISPLAY -e XAUTHORITY=/tmp/.Xauthority \
+  -v /tmp/.X11-unix:/tmp/.X11-unix:ro \
+  -v "${XAUTHORITY:-$HOME/.Xauthority}:/tmp/.Xauthority:ro" \
+  -v "$MH01:/data/MH_01_easy:ro" \
+  -v "$PWD/results:/results" \
   tiger-vslam --euroc-dir /data/MH_01_easy/mav0 \
-  --output /tmp/mh01 --image-mode rectified --stereo-cycle --gui
+  --output /results/mh01_gui --image-mode rectified --stereo-cycle --gui
 ```
 
 ## 算法库与日志
 
-安装后可用 `find_package(TigerVSLAM CONFIG REQUIRED)` 并链接 `TigerVSLAM::core`。应用通过 `tiger_vslam/stereo.h` 的 `StereoSequence` 和 `RunStereo` 传入时间戳、双目图像和标定，可订阅帧、跟踪、地图与回环事件。样例文件入口见 [stereo_input.h](include/tiger_vslam/stereo_input.h)。
+安装后可用 `find_package(TigerVSLAM CONFIG REQUIRED)` 并链接 `TigerVSLAM::core`。应用通过 `tiger_vslam/stereo.h` 的 `StereoSequence` 和 `RunStereo` 传入时间戳、双目图像和标定，可订阅帧、跟踪、地图与回环事件。构建方法和可运行代码见[最小 C++ 接入示例](examples/minimal_stereo/README.md)。
 
-运行日志写入输出目录的 `run.log`。文件模式用 `--log-level debug`，ROS1 用 `log_level:=debug`。DEBUG 记录时间戳、机体地图位姿、左右观测、内点、关键帧、局部 BA 状态和前端等待耗时，回环事件记录对应帧与处理结果。CSV 和 JSON 仍可用于逐帧诊断。
+从其他目录启动已安装的命令行程序时，可以显式指定安装的词典。以下示例沿用快速开始的 FBoW 安装位置和 MH_01 数据。
+
+```bash
+tiger_source="$PWD"
+tiger_prefix="$tiger_source/_deps/tiger_vslam"
+cmake --install build-headless --prefix "$tiger_prefix"
+
+LD_LIBRARY_PATH="$tiger_source/_deps/fbow/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+  "$tiger_prefix/bin/tiger_vslam" \
+  --loop-vocabulary "$tiger_prefix/share/tiger_vslam/vocabulary/orb_vocab.fbow" \
+  --euroc-dir "$tiger_source/results/datasets/MH_01_easy/mav0" \
+  --output "$tiger_source/results/mh01_installed" \
+  --image-mode rectified --stereo-cycle --max-frames 120 --no-gui
+```
+
+默认日志级别为 INFO，终端和输出目录下的 `run.log` 会每隔 20 帧显示位姿。文件模式用 `--pose-every 1` 逐帧显示，用 `--pose-every 0` 关闭位姿打印。ROS1 启动参数为 `pose_every:=N`。每条位姿包含帧号、纳秒时间戳、跟踪状态，以及机体在地图坐标系下的位置（米）和四元数（`qx,qy,qz,qw`）。
+
+文件模式用 `--log-level debug`，ROS1 用 `log_level:=debug`，可以查看左右观测、内点、关键帧、局部 BA 和前端等待等诊断。回环事件记录对应帧与处理结果。
 
 ## 输出和验收
 
@@ -217,15 +301,18 @@ docker run --rm -e DISPLAY -v /tmp/.X11-unix:/tmp/.X11-unix \
 | `frontend_stages.csv`、`frontend_waits.csv` | 启用 `--profile-frontend` 后的阶段耗时与等待诊断 |
 | `online_poses.csv` | 启用 `--record-online-odometry` 后记录连续里程计位姿与地图修正位姿 |
 
-测试需要 Python 3、NumPy 和 SciPy。在工程根目录完整编译后运行 CTest。
+测试需要 Python 3、NumPy 和 SciPy。从仓库根目录启用无界面构建的测试。
 
 ```bash
-cmake -S . -B build -DBUILD_TESTING=ON
-cmake --build build -j4
-(cd build && ctest --output-on-failure)
+sudo apt install -y python3-numpy python3-scipy
+cmake -S . -B build-headless -DCMAKE_PREFIX_PATH="$PWD/_deps/fbow" \
+  -DBUILD_TESTING=ON -DVSLAM_ENABLE_QT_GUI=OFF \
+  -DVSLAM_ENABLE_LEGACY=OFF -DVSLAM_ENABLE_ROS=OFF
+cmake --build build-headless -j2
+(cd build-headless && ctest --output-on-failure)
 ```
 
-为 CMake 添加 `-DVSLAM_EUROC_MAV0_DIR=/path/to/MH_01_easy/mav0` 后，CTest 还会注册 MH_01 的 GUI、全序列和精度回归。安装 clang-format 后可运行 `cmake --build build --target format-check`。
+为 CMake 添加 `-DVSLAM_EUROC_MAV0_DIR=/path/to/MH_01_easy/mav0` 后，CTest 还会注册 MH_01 的全序列和精度回归。启用 Qt 的测试构建还会注册 GUI 回归。安装 clang-format 后可运行 `cmake --build build-headless --target format-check`。
 
 对完整 MH_01 轨迹可直接运行独立评价器。该脚本默认计算 1 秒 RPE，GUI 的 RPE 面板使用 2 秒帧对。鱼眼 corridor4 的正式评估需按 `state_groundtruth_estimate0/coverage.csv` 使用分段真值。
 
@@ -253,13 +340,13 @@ python3 scripts/evaluate_euroc.py \
 
 ## 许可证
 
-TigerVSLAM 以 [GNU General Public License v3.0](LICENSE) 发布。你可以自由使用、修改和分发本项目，但对外分发衍生作品时必须同样以 GPL-3.0 开放源代码并提供完整对应源码。
+TigerCub VSLAM 以 [GNU General Public License v3.0](LICENSE) 发布。你可以自由使用、修改和分发本项目，但对外分发衍生作品时必须同样以 GPL-3.0 开放源代码并提供完整对应源码。
 
 项目依赖的第三方库保留各自许可证：OpenCV（Apache-2.0）、Eigen（MPL-2.0）、Ceres Solver（BSD-3-Clause）、Qt（LGPL-3.0）、Pangolin（MIT）、FBoW（MIT）和 yaml-cpp（MIT）。Qt 以动态链接方式使用，分发二进制时请同时遵守 LGPL 的相关要求。
 
 ## 引用与致谢
 
-如果 TigerVSLAM 对你的研究或产品有帮助，欢迎在成果中注明项目名称与仓库地址。项目中的相机模型、回环与优化流程参考了公开的视觉 SLAM 文献与开源实现，相关出处见[算法架构与原始鱼眼流程](docs/architecture/algorithm-flow.md)。
+如果 TigerCub VSLAM 对你的研究或产品有帮助，欢迎在成果中注明项目名称与仓库地址。项目中的相机模型、回环与优化流程参考了公开的视觉 SLAM 文献与开源实现，相关出处见[算法架构与原始鱼眼流程](docs/architecture/algorithm-flow.md)。
 
 [算法架构与原始鱼眼流程](docs/architecture/algorithm-flow.md)
 

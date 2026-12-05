@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TigerVSLAM · 第一条轨迹</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #f3f6fa;
+      color: #172942;
+      font: 16px/1.55 system-ui, sans-serif;
+    }
+    main { max-width: 920px; margin: 36px auto; padding: 0 18px 24px; }
+    h1 { margin: 0; font-size: clamp(24px, 4vw, 34px); }
+    p { margin: 8px 0 20px; color: #43566d; }
+    section {
+      background: white; padding: 18px; border: 1px solid #d9e1eb;
+      border-radius: 14px;
+    }
+    .legend { display: flex; gap: 10px 24px; flex-wrap: wrap; font-size: 14px; }
+    .legend span { display: inline-flex; align-items: center; gap: 8px; }
+    .swatch { display: inline-block; width: 24px; border-top: 3px solid #185fc2; }
+    .reference { border-top-style: dashed; border-top-color: #98601a; }
+    canvas { width: 100%; height: 300px; display: block; }
+    label { font-weight: 600; }
+    input { width: 100%; accent-color: #185fc2; }
+    output { display: block; font-variant-numeric: tabular-nums; min-height: 1.55em; }
+    a { color: #185fc2; }
+    footer { margin-top: 16px; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>双目相机的第一条轨迹</h1>
+    <p>TigerVSLAM 根据左右图像估计相机的运动。合成相机沿 X 轴前进，中途向 Y 轴方向横移。</p>
+    <section aria-label="XY 轨迹">
+      <div class="legend">
+        <span><i class="swatch"></i>TigerVSLAM 估计</span>
+        <span><i class="swatch reference"></i>合成数据参考路线</span>
+      </div>
+      <canvas id="chart" role="img" aria-label="XY 平面内的估计轨迹和参考路线">
+        当前浏览器无法绘制轨迹。可下载下方 TUM 文件查看位姿。
+      </canvas>
+      <label for="frame">选择帧</label>
+      <input id="frame" type="range" min="1" step="1">
+      <output id="position" for="frame"></output>
+    </section>
+    <footer><a href="trajectory.tum" download>下载 TUM 轨迹</a></footer>
+  </main>
+  <script id="trajectory-data" type="application/json">__TRAJECTORY_DATA__</script>
+  <script>
+    const { trajectory, reference: referencePath } = JSON.parse(
+      document.getElementById("trajectory-data").textContent
+    );
+    const canvas = document.getElementById("chart");
+    const slider = document.getElementById("frame");
+    const position = document.getElementById("position");
+    const positions = trajectory.map(([, x, y]) => [x, y]);
+    const reference = referencePath.map(([x, y]) => [x, y]);
+    const limits = axis => {
+      const values = [...positions, ...reference].map(point => point[axis]);
+      return [Math.min(...values), Math.max(...values)];
+    };
+    const [minX, maxX] = limits(0);
+    const [minY, maxY] = limits(1);
+    slider.max = slider.value = trajectory.length;
+
+    function draw(selected) {
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      const ratio = window.devicePixelRatio || 1;
+      canvas.width = Math.round(width * ratio);
+      canvas.height = Math.round(height * ratio);
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.scale(ratio, ratio);
+      const left = 58;
+      const top = 24;
+      const right = width - 18;
+      const bottom = height - 46;
+      if (right <= left || bottom <= top) return;
+      const scale = Math.min(
+        (right - left) / (maxX - minX + 0.10),
+        (bottom - top) / (maxY - minY + 0.10)
+      );
+      const sx = x => (left + right) / 2 + (x - (minX + maxX) / 2) * scale;
+      const sy = y => (top + bottom) / 2 - (y - (minY + maxY) / 2) * scale;
+      const line = (points, color, thickness, dash = []) => {
+        ctx.beginPath();
+        points.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+        ctx.strokeStyle = color;
+        ctx.lineWidth = thickness;
+        ctx.setLineDash(dash);
+        ctx.stroke();
+      };
+      ctx.font = "12px system-ui";
+      ctx.fillStyle = "#43566d";
+      const range = Math.max(right - left, bottom - top) / scale;
+      const tick = Math.ceil(range / 1.4) * 0.2;
+      for (let i = Math.ceil((minX - 0.05) / tick); sx(i * tick) <= right; i++) {
+        const x = sx(i * tick);
+        if (x < left) continue;
+        line([[x, top], [x, bottom]], "#dce5ee", 1);
+        ctx.fillText((i * tick).toFixed(1), x - 7, bottom + 18);
+      }
+      for (let i = Math.floor((maxY + 0.05) / tick); sy(i * tick) <= bottom; i--) {
+        const y = sy(i * tick);
+        if (y < top) continue;
+        line([[left, y], [right, y]], "#dce5ee", 1);
+        ctx.fillText((i * tick).toFixed(1), left - 32, y + 4);
+      }
+      ctx.fillText("Y / 米", 10, top - 6);
+      ctx.fillText("X / 米", right - 36, bottom + 36);
+      line(reference.map(([x, y]) => [sx(x), sy(y)]), "#98601a", 6, [7, 6]);
+      line(positions.map(([x, y]) => [sx(x), sy(y)]), "#185fc2", 2.5);
+      ctx.beginPath();
+      ctx.arc(sx(selected[1]), sy(selected[2]), 5, 0, 2 * Math.PI);
+      ctx.fillStyle = "#185fc2";
+      ctx.fill();
+      ctx.strokeStyle = "white";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
+    function update() {
+      const frame = Number(slider.value);
+      const selected = trajectory[frame - 1];
+      const [time, x, y, z] = selected;
+      position.value = "第 " + frame + "/" + trajectory.length + " 帧  ·  "
+        + time.toFixed(2) + " 秒  ·  X " + x.toFixed(3)
+        + "  Y " + y.toFixed(3) + "  Z " + z.toFixed(3) + " 米";
+      draw(selected);
+    }
+    slider.addEventListener("input", update);
+    window.addEventListener("resize", update);
+    update();
+  </script>
+</body>
+</html>

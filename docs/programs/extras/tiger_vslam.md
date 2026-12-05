@@ -4,28 +4,17 @@
 
 ## 双目建图启动方式
 
-构建前安装 FBoW 0.0.1，使 CMake 能找到它的包配置。下例同时设置了可选的数据集测试路径和测试词典。
+按[快速开始](../../../README.md#快速开始)编译无界面版本，并按[数据准备说明](../../../data/README.md#euroc-mh_01_easy)解压 MH_01。以下命令从仓库根目录运行。
 
 ```bash
-cmake -S . -B build \
-  -DVSLAM_EUROC_MAV0_DIR=/home/huminghao/data/euroc/MH_01_easy/mav0 \
-  -DVSLAM_LOOP_TEST_VOCABULARY=/home/huminghao/vslam/catkin_monovo_ws/src/vo/vocab/orb_vocab.fbow
-cmake --build build -j
-```
-
-无窗口运行 MH_01。
-
-```bash
-./build/extras/tiger_vslam \
-  --euroc-dir /home/huminghao/data/euroc/MH_01_easy/mav0 \
+MH01="$PWD/results/datasets/MH_01_easy/mav0"
+./build-headless/extras/tiger_vslam \
+  --euroc-dir "$MH01" \
   --output results/extras/keyframe_mh01_latest \
-  --no-gui \
-  --loop-vocabulary /home/huminghao/vslam/catkin_monovo_ws/src/vo/vocab/orb_vocab.fbow \
-  --stereo-cycle \
-  --profile-frontend
+  --image-mode rectified --stereo-cycle --no-gui --profile-frontend
 ```
 
-桌面运行把 `--no-gui` 换成 `--gui`；程序默认暂停，点击底部“运行”开始。
+使用[桌面构建](../../../README.md#数据集与-gui)时，执行 `build/extras/tiger_vslam` 并把 `--no-gui` 换成 `--gui`。程序启动后暂停，点击底部的「运行」开始。
 
 GUI 与无窗口模式都在回环和局部 BA 排空后自动完成，随后可以保存最终轨迹和地图。
 
@@ -39,9 +28,10 @@ GUI 与无窗口模式都在回环和局部 BA 排空后自动完成，随后可
 | `--async-correction-fast-path` / `--no-...` | 修正快速路径开关 | 开 |
 | `--async-correction-targeted-observers` / `--no-...` | 只为本轮相关点建观测表 | 开 |
 | `--map-vocabulary FILE` | 保存描述子地图时使用的 FBoW 词典 | 见下 |
+| `--pose-every N` | 每隔 N 帧打印机体在地图坐标系下的位姿。0 关闭位姿打印 | 20 |
 
 - 常规双目建图一定启动异步回环。程序启动前检查 FBoW 0.0.1 和有效词典。词典按
-  `--loop-vocabulary FILE`、`VSLAM_LOOP_VOCABULARY`、本机默认路径的顺序选择。
+  `--loop-vocabulary FILE`、`VSLAM_LOOP_VOCABULARY`、当前目录下的 `data/vocabulary/orb_vocab.fbow` 的顺序选择。
 - `--baseline` 重置前端优先级和部分运行选项，异步回环仍会启动。归档回放和已有长期地图定位分别使用各自的入口。
 - `--backend-threads 2` 明显降低回环反馈延迟和 EOF 排空时间，但会与前端争用 CPU；若只关心前端
   延迟，可改成 `--backend-threads 1`。
@@ -51,7 +41,7 @@ GUI 与无窗口模式都在回环和局部 BA 排空后自动完成，随后可
 
 ```bash
 python3 scripts/evaluate_euroc_distance.py \
-  /home/huminghao/data/euroc/MH_01_easy/mav0 \
+  "$MH01" \
   results/extras/keyframe_mh01_latest/trajectory.csv \
   --output results/extras/keyframe_mh01_latest/evaluation_1m.json
 ```
@@ -74,8 +64,7 @@ p95 224.04 ms；最终 1 m 平移/旋转 RPE 1.605240% / 0.146414°/m；progress
   当前已处理地图（不完整，不能作为完整序列结果）。第一次保存时选择一个目录，两个按钮共用。
 - 目标目录已有同名文件时会先询问是否覆盖。
 - 保存描述子地图默认使用
-  `/home/huminghao/vslam/catkin_monovo_ws/src/vo/vocab/orb_vocab.fbow`；可用
-  `--map-vocabulary FILE` 或 `--loop-vocabulary FILE` 覆盖。词典缺失时保存按钮报错。
+  `data/vocabulary/orb_vocab.fbow`。可用 `--map-vocabulary FILE` 或 `--loop-vocabulary FILE` 覆盖。词典缺失时保存按钮报错。
 - 当前阶段只实现保存；加载地图并重定位在下一阶段实现。
 
 
@@ -94,17 +83,12 @@ p95 224.04 ms；最终 1 m 平移/旋转 RPE 1.605240% / 0.146414°/m；progress
 定位算法不读取真值；`--gui` 的独立评价模块读取参考用于显示。
 
 ```bash
-cmake -S . -B build
-cmake --build build --target format
-cmake --build build --target format-check
-cmake --build build -j3
-
-./build/extras/tiger_vslam \
-  --euroc-dir /home/huminghao/data/euroc/MH_01_easy/mav0 \
-  --output results/extras/keyframe_mh01
+./build-headless/extras/tiger_vslam \
+  --euroc-dir "$MH01" --output results/extras/keyframe_mh01 \
+  --image-mode rectified --stereo-cycle --no-gui
 
 python3 scripts/evaluate_euroc_distance.py \
-  /home/huminghao/data/euroc/MH_01_easy/mav0 \
+  "$MH01" \
   results/extras/keyframe_mh01/trajectory.csv \
   --output results/extras/keyframe_mh01/evaluation_1m.json \
   --segments results/extras/keyframe_mh01/segments_1m.csv
@@ -155,7 +139,7 @@ python3 scripts/evaluate_euroc_distance.py \
 
 ```bash
 python3 scripts/evaluate_euroc.py \
-  /home/huminghao/data/euroc/MH_01_easy/mav0 \
+  "$MH01" \
   results/extras/keyframe_mh01/trajectory.csv \
   --export-truth results/extras/keyframe_mh01/truth_camera.tum
 
@@ -168,19 +152,19 @@ evo_rpe tum results/extras/keyframe_mh01/truth_camera.tum \
 测试使用：
 
 ```bash
-cmake -E chdir build ctest --output-on-failure
+cmake -E chdir build-headless ctest --output-on-failure
 ```
 
 上面的写法也兼容本机不支持 `ctest --test-dir` 的 CTest 3.16。
 若要将真实序列加入 CTest，配置时额外传入
-`-DVSLAM_EUROC_MAV0_DIR=/home/huminghao/data/euroc/MH_01_easy/mav0`，
-再执行 `cmake -E chdir build ctest -R extra_euroc_acceptance --output-on-failure`。
+`-DVSLAM_EUROC_MAV0_DIR="$MH01"`，
+再执行 `cmake -E chdir build-headless ctest -R extra_euroc_acceptance --output-on-failure`。
 该原有 CTest 会先运行完整定位，再检查固定 1 s 门限及完整性。
 新的 1 m 门限使用上述独立距离评价器，不将当前未达标结果标成通过。默认测试不依赖外部数据集。
 
 ## 仿真离线运行
 
-按[快速开始](../../../README.md)启用扩展构建，并先运行 01 保存数据，再在工程根目录执行：
+按[桌面构建说明](../../../README.md#数据集与-gui)启用 `VSLAM_ENABLE_LEGACY`，并先运行 01 保存数据，再在工程根目录执行：
 
 ```bash
 ./build/extras/tiger_vslam

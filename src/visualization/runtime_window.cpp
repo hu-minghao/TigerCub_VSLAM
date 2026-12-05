@@ -64,7 +64,7 @@ void AddControlDivider(QHBoxLayout* controls) {
 }  // namespace
 RuntimeWindow::RuntimeWindow(RuntimeController& controller)
     : controller_(controller) {
-  setWindowTitle("TigerVSLAM · 斑斓 VSLAM");
+  setWindowTitle("TigerCub VSLAM");
   setWindowIcon(QIcon(":/tiger_vslam/logo.png"));
   setObjectName("runtimeWindow");
   resize(1600, 950);
@@ -115,31 +115,27 @@ RuntimeWindow::RuntimeWindow(RuntimeController& controller)
   logo->setObjectName("brandLogo");
   logo->setPixmap(
       QPixmap(":/tiger_vslam/logo.png")
-          .scaled(40, 40, Qt::KeepAspectRatio, Qt::SmoothTransformation));
-  logo->setFixedSize(40, 40);
+          .scaled(28, 28, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+  logo->setFixedSize(28, 28);
   brand_row->addWidget(logo);
-  auto* brand = new QLabel("TigerVSLAM");
+  auto* brand = new QLabel("TigerCub VSLAM");
   brand->setObjectName("brandTitle");
   brand_row->addWidget(brand);
   auto* brand_subtitle = new QLabel("双目视觉 SLAM 调试台");
   brand_subtitle->setObjectName("brandSubtitle");
   brand_row->addWidget(brand_subtitle);
-  brand_row->addStretch(1);
-  root->addLayout(brand_row);
-  auto* run_status = new QHBoxLayout;
-  run_status->setSpacing(8);
   status_ = Label("statusLabel");
   status_->setProperty("badge", true);
   status_->setText("暂停");
   status_->setToolTip("暂停在当前帧或优化迭代边界生效。");
-  run_status->addWidget(status_);
+  brand_row->addWidget(status_);
   progress_ = new QProgressBar;
   progress_->setTextVisible(false);
   progress_->setFixedHeight(6);
   progress_->setRange(0, 1);
   progress_->setValue(0);
   progress_->setObjectName("runProgress");
-  run_status->addWidget(progress_, 1);
+  brand_row->addWidget(progress_, 1);
   auto* split = new QSplitter(Qt::Horizontal);
   split->setChildrenCollapsible(false);
   split->setHandleWidth(4);
@@ -185,12 +181,6 @@ RuntimeWindow::RuntimeWindow(RuntimeController& controller)
   tracking_ = Label("trackingBadge");
   tracking_->setProperty("badge", true);
   metric_header->addWidget(tracking_);
-  accuracy_ = Label("accuracyLabel");
-  accuracy_->setProperty("badge", true);
-  accuracy_->setToolTip(
-      "2秒帧对的平移与旋转 RPE RMSE，参考分别为 2 cm 和 2°。"
-      "仅在完整序列结束时验收。");
-  metric_header->addWidget(accuracy_);
   metrics->addLayout(metric_header);
 
   auto* motion_panel = new QWidget;
@@ -249,7 +239,7 @@ RuntimeWindow::RuntimeWindow(RuntimeController& controller)
   comparison_layout->addWidget(final_loop_comparison_);
   metrics->addWidget(comparison_panel);
 
-  translation_ = new MetricPlot("2 s RPE", "cm", 2);
+  translation_ = new MetricPlot("2 s RPE", "cm");
   translation_->setObjectName("translationRpePlot");
   times_ = new MetricPlot("单帧耗时", "ms");
   times_->setObjectName("frameTimePlot");
@@ -346,7 +336,7 @@ RuntimeWindow::RuntimeWindow(RuntimeController& controller)
   ages->setSuffix(" s");
   ages->setSingleStep(.5);
   controls->addWidget(ages);
-  root->addLayout(run_status);
+  root->addLayout(brand_row);
   root->addLayout(controls);
   auto* playback_shortcut = new QShortcut(QKeySequence(Qt::Key_Space), this);
   playback_shortcut->setAutoRepeat(false);
@@ -387,17 +377,19 @@ int RunStereoWindow(int argc, char** argv, const std::filesystem::path& dataset,
                     const std::filesystem::path& output,
                     const StereoConfig& config,
                     std::shared_ptr<const StereoSequence> sequence,
-                    LogLevel log_level) {
+                    LogLevel log_level, int pose_every, bool autoplay) {
   QApplication app(argc, argv);
-  app.setApplicationName("TigerVSLAM");
+  app.setApplicationName("TigerCub VSLAM");
   app.setFont(QFont("Noto Sans CJK SC", 10));
   RuntimeController controller(dataset, output, config, std::move(sequence),
-                               log_level);
+                               log_level, pose_every);
   RuntimeWindow window(controller);
   const auto available = QApplication::primaryScreen()->availableGeometry();
   window.resize(std::min(1600, available.width() - 40),
                 std::min(950, available.height() - 50));
   window.show();
+  if (autoplay)
+    QTimer::singleShot(0, &window, [&controller] { controller.Run(); });
   return app.exec();
 }
 }  // namespace keyframe

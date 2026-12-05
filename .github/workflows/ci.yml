@@ -1,0 +1,106 @@
+name: Linux headless
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake git \
+            libeigen3-dev libopencv-dev libceres-dev libyaml-cpp-dev \
+            python3 python3-numpy python3-scipy python3-matplotlib
+          bash scripts/install_fbow.sh "$RUNNER_TEMP/fbow"
+
+      - name: Build and test
+        run: |
+          cmake -S . -B build-ci \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/fbow" \
+            -DBUILD_TESTING=ON -DPython3_EXECUTABLE=/usr/bin/python3 \
+            -DVSLAM_ENABLE_ROS=OFF -DVSLAM_ENABLE_QT_GUI=OFF \
+            -DVSLAM_ENABLE_LEGACY=OFF -DVSLAM_ENABLE_FBOW=ON
+          cmake --build build-ci
+          ctest --test-dir build-ci --parallel 2 --output-on-failure
+
+      - name: Run the quick start
+        env:
+          MPLBACKEND: Agg
+          TIGER_VSLAM_DEMO_BINARY: build-ci/extras/tiger_vslam
+          TIGER_VSLAM_DEMO_OUTPUT: results/stereo_demo_run
+        run: |
+          python3 scripts/run_stereo_demo.py
+
+      - name: Build and run the installed C++ example
+        run: |
+          demo="$GITHUB_WORKSPACE/results/stereo_demo_run/input"
+          install_prefix="$RUNNER_TEMP/tiger-vslam"
+          example_build="$RUNNER_TEMP/example"
+          cmake --install build-ci --prefix "$install_prefix"
+          cmake -S examples/minimal_stereo -B "$example_build" \
+            -DCMAKE_PREFIX_PATH="$install_prefix;$RUNNER_TEMP/fbow"
+          cmake --build "$example_build"
+          cd "$RUNNER_TEMP"
+          "$example_build/minimal_stereo" "$demo/calibration.yaml" \
+            "$demo/left" "$demo/right" 20 "$GITHUB_WORKSPACE/results/sdk_demo_run" \
+            "$install_prefix/share/tiger_vslam/vocabulary/orb_vocab.fbow"
+
+      - name: Verify both trajectories
+        run: |
+          python3 - <<'PY'
+          import json
+          import math
+          import re
+          from pathlib import Path
+
+          for directory in ("results/stereo_demo_run", "results/sdk_demo_run"):
+              output = Path(directory)
+              summary = json.loads((output / "run.json").read_text())
+              assert summary["completed"] is True and summary["frames"] == 80, directory
+              rows = [
+                  [float(value) for value in line.split()]
+                  for line in (output / "trajectory.tum").read_text().splitlines()
+              ]
+              assert len(rows) == 80, directory
+              assert all(len(row) == 8 and all(map(math.isfinite, row)) for row in rows), directory
+              assert abs(rows[-1][1] - rows[0][1] - 1.185) < 0.10, directory
+              assert abs(rows[-1][2] - rows[0][2] - 0.30) < 0.08, directory
+              assert rows[40][2] - (rows[0][2] + rows[-1][2]) / 2 > 0.07, directory
+              if directory == "results/stereo_demo_run":
+                  live = output / "live"
+                  frames = [json.loads(row) for row in (live / "frames.jsonl").read_text().splitlines()]
+                  assert [row["frame"] for row in frames] == list(range(80))
+                  assert all(len(row["xyz"]) == 3 and row["tracks"] for row in frames)
+                  assert all((live / f'{row["frame"]}.pgm').is_file() for row in frames)
+                  previous = {track: (x, y) for track, x, y in frames[20]["tracks"]}
+                  assert any(
+                      track in previous and math.dist(previous[track], (x, y)) > 0.2
+                      for track, x, y in frames[21]["tracks"]
+                  )
+                  image = (output / "input/left/0000.pgm").read_bytes()
+                  pixels = image.split(b"\n", 3)[3]
+                  assert pixels.count(0) > 0.8 * len(pixels) and pixels.count(255) > 0
+                  html = (output / "trajectory.html").read_text(encoding="utf-8")
+                  report = json.loads(re.search(
+                      r'<script id="trajectory-data" type="application/json">(.*?)</script>',
+                      html, re.DOTALL
+                  ).group(1))
+                  assert report["trajectory"] == [row[:4] for row in rows]
+                  assert len(report["reference"]) == len(rows)
+                  assert report["reference"][0] == [0, 0, 0]
+                  assert report["reference"][20] == [0.30, 0, 0]
+                  assert report["reference"][40] == [0.60, 0.30, 0]
+          PY

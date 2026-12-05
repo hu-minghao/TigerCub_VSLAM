@@ -104,6 +104,7 @@ class RunLogger {
           std::clog << "[TigerVSLAM " << Label(event.level) << "] "
                     << event.message << '\n';
       }
+      std::clog.flush();
       if (dropped) file_ << "WARN log_events_dropped=" << dropped << '\n';
       file_.flush();
       if (finished) return;
@@ -119,6 +120,17 @@ class RunLogger {
   bool finished_ = false;
   std::thread writer_;
 };
+
+void LogPose(RunLogger& logger, const StereoFrame& frame,
+             const OnlinePoseSample& pose) {
+  const Eigen::Quaterniond rotation(pose.map_from_body.rotation);
+  std::ostringstream line;
+  line << std::fixed << std::setprecision(6) << "pose frame=" << pose.frame
+       << " timestamp_ns=" << pose.timestamp_ns << " tracking=" << frame.status
+       << " map_xyz_m=[" << pose.map_from_body.translation.transpose()
+       << "] map_qxyzw=[" << rotation.coeffs().transpose() << ']';
+  logger.Write(LogLevel::kInfo, line.str());
+}
 
 void LogFrame(RunLogger& logger, const StereoFrame& frame,
               const FrameDiagnostics& diagnostics) {
@@ -171,7 +183,7 @@ void RunLoggedStereo(const StereoSequence* sequence,
                      const std::filesystem::path& euroc_dataset,
                      const std::filesystem::path& output,
                      const StereoConfig& config, LogLevel log_level,
-                     PipelineHooks hooks) {
+                     int pose_every, PipelineHooks hooks) {
   if (log_level == LogLevel::kOff) {
     if (sequence)
       RunStereo(*sequence, output, config, hooks);
@@ -189,10 +201,14 @@ void RunLoggedStereo(const StereoSequence* sequence,
                           : " camera=rectified"));
     if (next) next(input, count);
   };
-  hooks.frame_summary = [&logger, next = std::move(hooks.frame_summary),
+  hooks.frame_summary = [&logger, pose_every,
+                         next = std::move(hooks.frame_summary),
                          next_debug = std::chrono::steady_clock::time_point{}](
                             const StereoFrame& frame,
                             const FrameDiagnostics& diagnostics) mutable {
+    if (pose_every > 0 && frame.id % pose_every == 0 &&
+        diagnostics.online_pose && logger.Enabled(LogLevel::kInfo))
+      LogPose(logger, frame, *diagnostics.online_pose);
     const auto now = std::chrono::steady_clock::now();
     if (now >= next_debug || frame.keyframe || diagnostics.relocalized ||
         diagnostics.tracking_state == TrackingState::kLost) {

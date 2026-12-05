@@ -35,7 +35,7 @@ class RuntimeWindow : public QWidget {
   MetricBar *speed_bar_, *displacement_bar_, *rotation_bar_;
   LoopView* loop_view_;
   LoopMatchView* loop_match_view_;
-  QLabel *status_, *accuracy_, *statistics_, *performance_, *phase_;
+  QLabel *status_, *statistics_, *performance_, *phase_;
   QLabel *pose_, *orientation_, *motion_, *localization_, *tracking_;
   QLabel *frame_, *map_counts_, *resources_;
   QLabel *translation_rmse_, *final_loop_comparison_;
@@ -61,6 +61,8 @@ int RunStereoWindow(int argc, char** argv, const std::filesystem::path& dataset,
                     const std::filesystem::path& output,
                     const StereoConfig& config,
                     std::shared_ptr<const StereoSequence> sequence = {},
-                    LogLevel log_level = LogLevel::kInfo);
+                    LogLevel log_level = LogLevel::kInfo,
+                    int pose_every = kDefaultPoseInterval,
+                    bool autoplay = false);
 }  // namespace keyframe
 #endif

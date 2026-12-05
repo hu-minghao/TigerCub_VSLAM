@@ -10,6 +10,7 @@
   <arg name="stereo_cycle" default="true"/>
   <arg name="profile_frontend" default="false"/>
   <arg name="log_level" default="info"/>
+  <arg name="pose_every" default="20"/>
   <arg name="loop_vocabulary" default=""/>
   <arg name="rviz" default="true"/>
   <arg name="publish_images" default="true"/>
@@ -29,6 +30,7 @@
     <param name="stereo_cycle" value="$(arg stereo_cycle)"/>
     <param name="profile_frontend" value="$(arg profile_frontend)"/>
     <param name="log_level" value="$(arg log_level)"/>
+    <param name="pose_every" value="$(arg pose_every)"/>
     <param name="loop_vocabulary" value="$(arg loop_vocabulary)"/>
     <param name="publish_images" value="$(arg publish_images)"/>
     <param name="image_rate" value="$(arg image_rate)"/>

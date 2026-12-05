@@ -10,6 +10,7 @@
   <arg name="stereo_cycle" default="true"/>
   <arg name="profile_frontend" default="false"/>
   <arg name="log_level" default="info"/>
+  <arg name="pose_every" default="20"/>
   <arg name="loop_vocabulary" default=""/>
   <arg name="rviz" default="true"/>
   <arg name="publish_images" default="true"/>
