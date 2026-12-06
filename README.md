@@ -21,6 +21,8 @@ TigerCub VSLAM 是一个基于传统多视图几何方法构建的双目视觉 S
 
 ## 快速开始
 
+观看 [TigerCub VSLAM 项目解说视频（哔哩哔哩）](https://www.bilibili.com/video/BV1MXkYzNEXS/?vd_source=2fef83441356049d855bb45b76cbf3a4)。
+
 克隆后从仓库根目录执行以下命令。示例使用 Ubuntu 22.04（x86-64）和本地生成的双目序列。
 
 ### 1. 安装依赖并编译
