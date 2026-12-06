@@ -64,7 +64,7 @@ void AddControlDivider(QHBoxLayout* controls) {
 }  // namespace
 RuntimeWindow::RuntimeWindow(RuntimeController& controller)
     : controller_(controller) {
-  setWindowTitle("TigerCub VSLAM");
+  setWindowTitle("TigerCub SLAM");
   setWindowIcon(QIcon(":/tiger_vslam/logo.png"));
   setObjectName("runtimeWindow");
   resize(1600, 950);
@@ -118,7 +118,7 @@ RuntimeWindow::RuntimeWindow(RuntimeController& controller)
           .scaled(28, 28, Qt::KeepAspectRatio, Qt::SmoothTransformation));
   logo->setFixedSize(28, 28);
   brand_row->addWidget(logo);
-  auto* brand = new QLabel("TigerCub VSLAM");
+  auto* brand = new QLabel("TigerCub SLAM");
   brand->setObjectName("brandTitle");
   brand_row->addWidget(brand);
   auto* brand_subtitle = new QLabel("双目视觉 SLAM 调试台");
@@ -379,7 +379,7 @@ int RunStereoWindow(int argc, char** argv, const std::filesystem::path& dataset,
                     std::shared_ptr<const StereoSequence> sequence,
                     LogLevel log_level, int pose_every, bool autoplay) {
   QApplication app(argc, argv);
-  app.setApplicationName("TigerCub VSLAM");
+  app.setApplicationName("TigerCub SLAM");
   app.setFont(QFont("Noto Sans CJK SC", 10));
   RuntimeController controller(dataset, output, config, std::move(sequence),
                                log_level, pose_every);

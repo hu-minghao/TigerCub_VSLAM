@@ -2,7 +2,7 @@
 <package format="2">
   <name>tiger_vslam</name>
   <version>0.0.1</version>
-  <description>TigerCub VSLAM stereo visual SLAM with optional ROS1 localization.</description>
+  <description>TigerCub SLAM stereo visual SLAM with optional ROS1 localization.</description>
   <maintainer email="10607481+huminghaoNorthStar@user.noreply.gitee.com">huminghao</maintainer>
   <license>GPL-3.0-only</license>
 

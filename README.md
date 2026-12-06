@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="assets/tigercub-logo.png" alt="TigerCub VSLAM logo" width="128">
+  <img src="assets/tigercub-logo.png" alt="TigerCub SLAM logo" width="128">
 </p>
 
-<h1 align="center">TigerCub VSLAM</h1>
+<h1 align="center">TigerCub SLAM</h1>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPLv3-blue.svg" alt="License: GPL-3.0"></a>
@@ -10,7 +10,7 @@
   <img src="https://img.shields.io/badge/build-CMake-064F8C.svg" alt="CMake">
 </p>
 
-TigerCub VSLAM 是一个基于传统多视图几何方法构建的双目视觉 SLAM 系统，采用异步前后端架构：
+TigerCub SLAM 是一个基于传统多视图几何方法构建的双目视觉 SLAM 系统，采用异步前后端架构：
 
 - **前端**使用光流进行特征点追踪，支持矫正针孔双目与原始鱼眼双目两套成像模型。
 - **后端**异步执行局部 BA 与回环检测；序列结束后补检回环，只有在新增约束通过几何验证时才尝试联合优化关键帧位姿与地图点。
@@ -21,7 +21,7 @@ TigerCub VSLAM 是一个基于传统多视图几何方法构建的双目视觉 S
 
 ## 快速开始
 
-观看 [TigerCub VSLAM 项目解说视频（哔哩哔哩）](https://www.bilibili.com/video/BV1MXkYzNEXS/?vd_source=2fef83441356049d855bb45b76cbf3a4)。
+观看 [TigerCub SLAM 项目解说视频（哔哩哔哩）](https://www.bilibili.com/video/BV1MXkYzNEXS/?vd_source=2fef83441356049d855bb45b76cbf3a4)。
 
 克隆后从仓库根目录执行以下命令。示例使用 Ubuntu 22.04（x86-64）和本地生成的双目序列。
 
@@ -225,7 +225,7 @@ roslaunch tiger_vslam tiger_vslam_kitti00.launch \
 
 ## Docker
 
-仓库根目录提供 `Dockerfile`，镜像内已编译 TigerCub VSLAM、FBoW、Qt 界面及运行依赖，可直接挂载数据集运行。
+仓库根目录提供 `Dockerfile`，镜像内已编译 TigerCub SLAM、FBoW、Qt 界面及运行依赖，可直接挂载数据集运行。
 
 ```bash
 docker build -t tiger-vslam .
@@ -342,13 +342,13 @@ python3 scripts/evaluate_euroc.py \
 
 ## 许可证
 
-TigerCub VSLAM 以 [GNU General Public License v3.0](LICENSE) 发布。你可以自由使用、修改和分发本项目，但对外分发衍生作品时必须同样以 GPL-3.0 开放源代码并提供完整对应源码。
+TigerCub SLAM 以 [GNU General Public License v3.0](LICENSE) 发布。你可以自由使用、修改和分发本项目，但对外分发衍生作品时必须同样以 GPL-3.0 开放源代码并提供完整对应源码。
 
 项目依赖的第三方库保留各自许可证：OpenCV（Apache-2.0）、Eigen（MPL-2.0）、Ceres Solver（BSD-3-Clause）、Qt（LGPL-3.0）、Pangolin（MIT）、FBoW（MIT）和 yaml-cpp（MIT）。Qt 以动态链接方式使用，分发二进制时请同时遵守 LGPL 的相关要求。
 
 ## 引用与致谢
 
-如果 TigerCub VSLAM 对你的研究或产品有帮助，欢迎在成果中注明项目名称与仓库地址。项目中的相机模型、回环与优化流程参考了公开的视觉 SLAM 文献与开源实现，相关出处见[算法架构与原始鱼眼流程](docs/architecture/algorithm-flow.md)。
+如果 TigerCub SLAM 对你的研究或产品有帮助，欢迎在成果中注明项目名称与仓库地址。项目中的相机模型、回环与优化流程参考了公开的视觉 SLAM 文献与开源实现，相关出处见[算法架构与原始鱼眼流程](docs/architecture/algorithm-flow.md)。
 
 [算法架构与原始鱼眼流程](docs/architecture/algorithm-flow.md)
 

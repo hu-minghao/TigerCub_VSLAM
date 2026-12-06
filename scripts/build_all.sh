@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# TigerCub VSLAM 一键编译脚本：安装依赖、编译 FBoW、配置并构建桌面版/无界面版。
+# TigerCub SLAM 一键编译脚本：安装依赖、编译 FBoW、配置并构建桌面版/无界面版。
 set -euo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
