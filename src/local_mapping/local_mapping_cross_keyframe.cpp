@@ -13,6 +13,7 @@ constexpr size_t kMaxBatch = 32;
 bool RecentHost(const std::vector<StereoFrame>& frames,
                 const StereoFrame& current, int host) {
   return host >= 0 && host < current.id && frames[host].keyframe &&
+         frames[host].timestamp < current.timestamp &&
          current.timestamp - frames[host].timestamp <=
              kCrossKeyframeMaxHostAgeNs;
 }
@@ -58,46 +59,93 @@ void LocalMappingBackend::CheckCrossKeyframeSource(
 }
 
 size_t LocalMappingBackend::CommitCrossKeyframeLandmarks(
-    const LocalMapToken& source,
-    const std::vector<CrossKeyframeMatch>& matches) {
-  CheckCrossKeyframeSource(source);
+    const LocalMapToken& source, const std::vector<CrossKeyframeMatch>& matches,
+    int keyframe) {
+  if (keyframe < 0) {
+    CheckCrossKeyframeSource(source);
+    keyframe = frames_.back().id;
+  } else {
+    CheckAvailable();
+    if (pending_ || source.revision != token_.revision ||
+        source.reference_frame != token_.reference_frame ||
+        source.reference_timestamp != token_.reference_timestamp ||
+        !AcceptMapFeedback(
+            {source, source.reference_frame, source.reference_timestamp},
+            token_, {frames_, points_, keyframes_}, nullptr))
+      throw std::invalid_argument(
+          "Cross-keyframe write requires a fresh map token");
+    if (static_cast<size_t>(keyframe) >= frames_.size() ||
+        !frames_[keyframe].keyframe ||
+        frames_.back().timestamp - frames_[keyframe].timestamp >
+            kCrossKeyframeMaxHostAgeNs)
+      return 0;
+  }
   if (matches.empty()) return 0;
-  const size_t limit = std::min(matches.size(), kMaxBatch);
+  const auto reclaimed = [&](int id) {
+    return static_cast<size_t>(id) < archived_keyframe_paths_.size() &&
+           !archived_keyframe_paths_[id].empty();
+  };
+  if (reclaimed(keyframe)) return 0;
+  if (keyframe < last_cross_birth_frame_) return 0;
+  const size_t previous =
+      keyframe == last_cross_birth_frame_ ? last_cross_birth_count_ : 0;
+  const size_t remaining = kCrossKeyframeBirthLimit - previous;
+  if (!remaining) return 0;
   if (points_.size() >
-      static_cast<size_t>(std::numeric_limits<int>::max()) - limit)
+      static_cast<size_t>(std::numeric_limits<int>::max()) - remaining)
     throw std::overflow_error("Too many cross-keyframe landmark slots");
-  auto current = frames_.back();
+  auto current = frames_[keyframe];
   std::map<int, StereoFrame> hosts;
   std::vector<Landmark> points;
   LandmarkManager::Prepared origins;
   struct HostBirth {
-    int host;
-    size_t ordinal;
+    int host, support;
+    size_t ordinal, support_ordinal;
     double sigma, parallax;
   };
   std::vector<HostBirth> host_births;
-  for (size_t i = 0; i < limit; ++i) {
-    if (current.observations.size() >= max_observations_) break;
+  const auto frame = [&](int id) -> const StereoFrame& {
+    const auto staged = hosts.find(id);
+    return staged == hosts.end() ? frames_[id] : staged->second;
+  };
+  for (size_t i = 0; i < std::min(matches.size(), kCrossKeyframeBirthLimit);
+       ++i) {
+    if (points.size() >= remaining ||
+        current.observations.size() >= max_observations_)
+      break;
     const auto& match = matches[i];
     if (!RecentHost(frames_, current, match.host) ||
+        !RecentHost(frames_, current, match.support_frame) ||
+        reclaimed(match.host) || reclaimed(match.support_frame) ||
+        match.support_frame <= match.host ||
+        frames_[match.support_frame].timestamp <=
+            frames_[match.host].timestamp ||
         !Unoccupied(current, match.current_pixel))
       continue;
-    const auto entry = hosts.find(match.host);
-    const auto& host =
-        entry == hosts.end() ? frames_[match.host] : entry->second;
+    const auto& host = frame(match.host);
+    const auto& support = frame(match.support_frame);
     if (host.observations.size() >= max_observations_ ||
-        !Unoccupied(host, match.host_pixel))
+        support.observations.size() >= max_observations_ ||
+        !Unoccupied(host, match.host_pixel) ||
+        !Unoccupied(support, match.support_pixel))
       continue;
     const auto geometry =
         TriangulateCrossKeyframe(*factory_, host.pose, current.pose,
                                  match.host_pixel, match.current_pixel);
-    if (!geometry) continue;
+    if (!geometry || !CheckCrossKeyframeSupport(
+                         *factory_, host.pose, current.pose, support.pose,
+                         geometry->world, match.support_pixel))
+      continue;
     const auto id = static_cast<int>(points_.size() + points.size());
     auto& staged_host = hosts.try_emplace(match.host, host).first->second;
-    host_births.push_back({match.host, staged_host.observations.size(),
-                           geometry->relative_sigma,
-                           geometry->parallax_radians});
+    auto& staged_support =
+        hosts.try_emplace(match.support_frame, support).first->second;
+    host_births.push_back(
+        {match.host, match.support_frame, staged_host.observations.size(),
+         staged_support.observations.size(), geometry->relative_sigma,
+         geometry->parallax_radians});
     staged_host.observations.push_back({id, match.host_pixel, -1, -1});
+    staged_support.observations.push_back({id, match.support_pixel, -1, -1});
     current.observations.push_back({id, match.current_pixel, -1, -1});
     points.push_back({geometry->world});
     const auto local = current.pose.Transform(geometry->world);
@@ -112,9 +160,13 @@ size_t LocalMappingBackend::CommitCrossKeyframeLandmarks(
   std::vector<FrozenObservationFrame> records;
   size_t observations = current.observations.size();
   const size_t offset = observations - points.size();
-  // Stamp hosts first so the current view can reuse the same track identity,
-  // while the publisher still assigns separate groups and measurement IDs.
+  // Frame order guarantees the host is stamped before its supporting view.
+  // Each view keeps its own measurement identity and exposure.
   for (auto& [id, host] : hosts) {
+    for (const auto& birth : host_births)
+      if (birth.support == id)
+        host.observations[birth.support_ordinal].binding =
+            hosts.at(birth.host).observations[birth.ordinal].binding;
     Stamp(host);
     ValidateFrame(host, points_.size() + points.size());
     observations += host.observations.size();
@@ -122,10 +174,12 @@ size_t LocalMappingBackend::CommitCrossKeyframeLandmarks(
   }
   for (size_t i = 0; i < origins.size(); ++i) {
     auto& origin = origins[i];
-    const auto& [host, ordinal, sigma, parallax] = host_births[i];
+    const auto& [host, support, ordinal, support_ordinal, sigma, parallax] =
+        host_births[i];
     const auto& observation = hosts.at(host).observations[ordinal];
     origin.cross_keyframe = std::make_shared<const CrossKeyframeBirth>(
-        CrossKeyframeBirth{host, observation, sigma, parallax});
+        CrossKeyframeBirth{host, observation, sigma, parallax, support,
+                           hosts.at(support).observations[support_ordinal]});
     current.observations[offset + i].binding = observation.binding;
   }
   Stamp(current);
@@ -148,9 +202,11 @@ size_t LocalMappingBackend::CommitCrossKeyframeLandmarks(
   prepared.Commit();
   for (auto& [id, host] : hosts)
     frames_[id].observations.swap(host.observations);
-  frames_.back().observations.swap(current.observations);
+  frames_[keyframe].observations.swap(current.observations);
   points_.insert(points_.end(), points.begin(), points.end());
   landmarks_.InstallAppend(std::move(origins));
+  last_cross_birth_frame_ = keyframe;
+  last_cross_birth_count_ = previous + points.size();
   RecordObservationUpdate(hosts.size() + 1, observations);
   Advance(true);
   return points.size();

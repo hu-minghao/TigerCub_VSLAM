@@ -97,7 +97,8 @@ int RunEuroc(int argc, char** argv) {
              "--multiview --model-multiview --photometric-stereo "
              "--photometric-ba "
              "--stereo-cycle --local-map "
-             "--cross-keyframe-landmarks --cross-keyframe-association "
+             "--cross-keyframe-landmarks --no-cross-keyframe-landmarks "
+             "--cross-keyframe-association "
              "--async-loop-keyframe-stride N "
              "--async-loop-max-queue-wait-ms MS --async-pgo-time-ms MS "
              "--no-landmark-quality "
@@ -126,6 +127,8 @@ int RunEuroc(int argc, char** argv) {
       config.realtime_priority = false;
       config.anchor_tracking = false;
       config.multiview_triangulation = false;
+      if (!config.cross_keyframe_landmarks.has_value())
+        config.cross_keyframe_landmarks = false;
       config.model_multiview = false;
       config.photometric_stereo = false;
       config.photometric_bundle = false;
@@ -298,6 +301,8 @@ int RunEuroc(int argc, char** argv) {
       config.stereo_temporal_cycle = true;
     else if (arg == "--cross-keyframe-landmarks")
       config.cross_keyframe_landmarks = true;
+    else if (arg == "--no-cross-keyframe-landmarks")
+      config.cross_keyframe_landmarks = false;
     else if (arg == "--cross-keyframe-association")
       config.cross_keyframe_association = true;
     else if (arg == "--local-map")

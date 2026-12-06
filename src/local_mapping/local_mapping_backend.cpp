@@ -56,6 +56,7 @@ LocalMappingBackend::LocalMappingBackend(
       retain_reclaimed_graph_hosts_(config.reclaim_retired_payloads &&
                                     loop_fusion),
       uses_raw_images_(config.image_mode == StereoImageMode::kRawModel),
+      select_stereo_quality_(config.cross_keyframe_landmarks.value_or(false)),
       landmark_window_(config.ba_window),
       fixed_ba_window_(config.local_ba_budget.fixed_frames),
       factory_(std::move(factory)),

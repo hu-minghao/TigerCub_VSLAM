@@ -37,6 +37,7 @@ struct EurocPipelineFinishContext {
   SessionId session;
   std::shared_ptr<const ObservationNoise> noise;
   PipelineDiagnostics* diagnostics = nullptr;
+  std::function<void()> drain_landmark_creation;
 };
 void FinishEurocPipeline(const EurocPipelineFinishContext& context);
 }  // namespace keyframe

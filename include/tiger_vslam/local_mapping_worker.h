@@ -24,6 +24,7 @@ class LocalBaController;
 class KeyframeEventStream;
 class LocalMappingBackend;
 class StereoFactorFactory;
+class CrossKeyframeTracker;
 struct EurocPipelineUpdates;
 struct KeyframeEvent;
 
@@ -57,6 +58,7 @@ class LocalMappingWorker {
   // maintenance, legacy updates, submit local BA and synchronize aliases.
   void RunCommittedFrame(const EurocPipelineUpdates& updates,
                          const StereoImages& images);
+  void DrainLandmarkCreation();
   // Dedicated-thread value-message entry. kRetryRequired keeps the caller's
   // value for a later retry; kClosed rejects after shutdown.
   LocalMappingSubmit Submit(LocalMappingMessage message);
@@ -76,6 +78,10 @@ class LocalMappingWorker {
   void Construct();
   void Loop();
   void PushResult(LocalMappingResult result);
+  void LaunchLandmarkCreation(const CrossKeyframeTracker& tracker,
+                              const cv::Mat& image);
+  void ApplyLandmarkCreation(bool drain = false);
+  struct LandmarkCreation;
   const LocalMappingWorkerMode mode_;
   Camera camera_;
   StereoConfig config_;
@@ -104,6 +110,7 @@ class LocalMappingWorker {
   std::unique_ptr<LocalBaController> local_ba_;
   std::unique_ptr<KeyframeLifecycleEvaluator> lifecycle_;
   std::unique_ptr<AsyncLoopSession> async_session_;
+  std::unique_ptr<LandmarkCreation> landmark_creation_;
   OnlineOdometryBridge odometry_bridge_;
   uint64_t global_epoch_ = 0;
   double last_enqueue_ms_ = 0;

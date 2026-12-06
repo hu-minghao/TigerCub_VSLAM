@@ -33,6 +33,14 @@ void Cli(std::vector<std::string> args, const std::string& reason) {
   for (auto& a : args) argv.push_back(a.data());
   Reject<Error>([&] { RunEuroc(argv.size(), argv.data()); }, reason);
 }
+void RejectPipelineEntryPoints(const std::filesystem::path& output,
+                               const StereoConfig& config, const char* reason) {
+  Reject([&] { ProcessEuroc("missing", output, config); }, reason);
+#ifdef VSLAM_WITH_QT_GUI
+  Reject([&] { RuntimeController controller("missing", output, config); },
+         reason);
+#endif
+}
 }  // namespace
 int main(int argc, char** argv) {
   try {
@@ -55,21 +63,29 @@ int main(int argc, char** argv) {
         requested.image_mode = mode;
         requested.loop_vocabulary = kDefaultMapVocabularyPath;
         const auto resolved = ValidateStereoPipelineConfig(requested);
-        Check(IsLiveStereoMapping(resolved) &&
-                  !resolved.loop_vocabulary.empty() &&
-                  resolved.defer_local_ba &&
-                  resolved.async_loop_keyframe_stride == 2 &&
-                  resolved.async_loop_max_queue_wait_ms == 300,
-              "live stereo must default to asynchronous loop closure");
+        Check(
+            IsLiveStereoMapping(resolved) &&
+                !resolved.loop_vocabulary.empty() && resolved.defer_local_ba &&
+                resolved.cross_keyframe_landmarks == true &&
+                resolved.async_loop_keyframe_stride == 2 &&
+                resolved.async_loop_max_queue_wait_ms == 300,
+            "live stereo must enable loop closure and cross-keyframe creation");
         const auto validated_again = ValidateStereoPipelineConfig(resolved);
         Check(validated_again.async_loop_keyframe_stride == 2 &&
-                  validated_again.async_loop_max_queue_wait_ms == 300,
+                  validated_again.async_loop_max_queue_wait_ms == 300 &&
+                  validated_again.cross_keyframe_landmarks == true,
               "validating defaults twice must preserve the loop budget");
+        auto disabled = requested;
+        disabled.cross_keyframe_landmarks = false;
+        Check(ValidateStereoPipelineConfig(disabled).cross_keyframe_landmarks ==
+                  false,
+              "explicit cross-keyframe opt-out was ignored");
         requested.long_term_map_input = "existing_map.bin";
         requested.loop_vocabulary = "unused_loop_vocabulary.fbow";
         const auto localization = ValidateStereoPipelineConfig(requested);
-        Check(!IsLiveStereoMapping(localization),
-              "localization-only must not initialize a loop backend");
+        Check(!IsLiveStereoMapping(localization) &&
+                  localization.cross_keyframe_landmarks == false,
+              "localization-only must not enable live mapping maintenance");
       }
     }
     StereoConfig reclaim;
@@ -79,7 +95,9 @@ int main(int argc, char** argv) {
     reclaim.keyframe_lifecycle_apply_tracking = true;
     reclaim.keyframe_lifecycle_apply_local_ba = true;
     reclaim.local_ba_budget.neighborhood = LocalBaNeighborhood::kTemporal;
-    Check(ValidateStereoPipelineConfig(reclaim).reclaim_retired_payloads,
+    const auto reclaimed = ValidateStereoPipelineConfig(reclaim);
+    Check(reclaimed.reclaim_retired_payloads &&
+              reclaimed.cross_keyframe_landmarks == false,
           "safe payload reclamation configuration was rejected");
     for (const std::string option : {"--global-ba", "--global-ba-passes",
                                      "--global-ba-time-ms", "--joint-ba"}) {
@@ -109,10 +127,7 @@ int main(int argc, char** argv) {
         if (option == 2) invalid.map_input = "missing.bin";
         Reject([&] { ValidateStereoPipelineConfig(invalid); },
                "--ba-neighborhood");
-        Reject([&] { ProcessEuroc("missing", output, invalid); },
-               "--ba-neighborhood");
-        Reject([&] { RuntimeController c("missing", output, invalid); },
-               "--ba-neighborhood");
+        RejectPipelineEntryPoints(output, invalid, "--ba-neighborhood");
       }
     }
     StereoConfig invalid_neighborhood;
@@ -172,10 +187,7 @@ int main(int argc, char** argv) {
       if (mode == 2) invalid.map_input = "missing.bin";
       Reject([&] { ValidateStereoPipelineConfig(invalid); },
              "--defer-local-ba");
-      Reject([&] { ProcessEuroc("missing", output, invalid); },
-             "--defer-local-ba");
-      Reject([&] { RuntimeController controller("missing", output, invalid); },
-             "--defer-local-ba");
+      RejectPipelineEntryPoints(output, invalid, "--defer-local-ba");
     }
     for (const std::string option : {"--no-ba", "--dense-local-ba"})
       Cli({"euroc", "--defer-local-ba", option, "--output", output.string()},
@@ -202,9 +214,7 @@ int main(int argc, char** argv) {
             std::numeric_limits<double>::quiet_NaN();
       if (i == 3) invalid.pixel_noise.left.sigma_v = -1;
       Reject([&] { ValidateStereoPipelineConfig(invalid); }, "noise");
-      Reject([&] { ProcessEuroc("missing", output, invalid); }, "noise");
-      Reject([&] { RuntimeController controller("missing", output, invalid); },
-             "noise");
+      RejectPipelineEntryPoints(output, invalid, "noise");
     }
     StereoConfig invalid_local_budget;
     invalid_local_budget.local_ba_budget.max_points = 29;
@@ -303,9 +313,7 @@ int main(int argc, char** argv) {
       auto config = raw;
       config.*member = true;
       Reject([&] { ValidateStereoPipelineConfig(config); }, "raw");
-      Reject([&] { ProcessEuroc("missing", output, config); }, "raw");
-      Reject([&] { RuntimeController controller("missing", output, config); },
-             "raw");
+      RejectPipelineEntryPoints(output, config, "raw");
     }
     auto archive = raw;
     archive.map_input = "legacy.bin";

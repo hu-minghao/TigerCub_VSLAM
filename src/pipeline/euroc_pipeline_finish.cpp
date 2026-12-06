@@ -175,6 +175,7 @@ void FinishEurocPipeline(const EurocPipelineFinishContext& c) {
   // A deferred window can rebuild against the final loop-corrected geometry.
   if (c.local_ba)
     c.local_ba->Finish(c.backend, c.hooks.cancel_checkpoint, c.telemetry);
+  if (c.drain_landmark_creation) c.drain_landmark_creation();
   if (c.async_session)
     c.backend.SynchronizeLandmarkAliases(c.async_session->fusion());
   {

@@ -178,7 +178,8 @@ static void ProcessStereo(const StereoSequence& reader,
       reader.camera(), raw_context,
       config.realtime_priority.value_or(false) ? feature_target : 1200);
   std::unique_ptr<CrossKeyframeTracker> cross_keyframe;
-  if (config.cross_keyframe_landmarks || config.cross_keyframe_association)
+  if (config.cross_keyframe_landmarks.value_or(false) ||
+      config.cross_keyframe_association)
     cross_keyframe = std::make_unique<CrossKeyframeTracker>();
   std::ofstream landmark_maintenance;
   if (cross_keyframe || config.model_multiview) {
@@ -195,7 +196,11 @@ static void ProcessStereo(const StereoSequence& reader,
            "multiview_hosts,multiview_neighborhood_"
            "scans,"
            "multiview_observation_scans,multiview_candidates,"
-           "multiview_refined,multiview_cursor,multiview_budget_exhausted\n";
+           "multiview_refined,multiview_cursor,multiview_budget_exhausted,"
+           "support_attempts,support_inliers,creation_deferred_for_ba,"
+           "weak_stereo_seeds,lk_created,orb_match_attempts,orb_matches,"
+           "orb_triangulated,orb_support_inliers,orb_created,"
+           "cross_created_near_weak_stereo\n";
   }
   size_t model_multiview_cursor = 0;
   const auto make_updates = [&](LocalMappingBackend& backend) {
@@ -433,16 +438,19 @@ static void ProcessStereo(const StereoSequence& reader,
     }
     local_map_observations += tracked.local_map_observations;
     auto diagnostics = std::move(tracked.diagnostics);
-    auto decision = PrepareFrameCommit(
-        *snapshot, snapshot_value->last_keyframe, snapshot_value->resources,
-        keyframe_policy, frontend, stereo_flow, tracked.tracking, config,
-        telemetry, callbacks.deadline);
+    FrameCommitDecision decision;
     BundleSubmitMetrics commit_feedback;
     CommitFrameMessage message;
-    message.keyframe = std::move(decision.keyframe);
-    message.ordinary = std::move(decision.ordinary);
-    message.source = decision.source;
-    message.fallback_eligible = decision.fallback_eligible;
+    message.prepare = [&](CommitFrameMessage& request) {
+      decision = PrepareFrameCommit(*snapshot, snapshot_value->last_keyframe,
+                                    snapshot_value->resources, keyframe_policy,
+                                    frontend, stereo_flow, tracked.tracking,
+                                    config, telemetry, callbacks.deadline);
+      request.keyframe = std::move(decision.keyframe);
+      request.ordinary = std::move(decision.ordinary);
+      request.source = decision.source;
+      request.fallback_eligible = decision.fallback_eligible;
+    };
     message.capture_points =
         bool(support_log) || tracked.tracking.frame.id == 0;
     message.after_admission = [&] {
@@ -629,7 +637,8 @@ static void ProcessStereo(const StereoSequence& reader,
                          geometry,
                          session,
                          noise,
-                         diagnostics_log.get()});
+                         diagnostics_log.get(),
+                         [&] { mapping_worker.DrainLandmarkCreation(); }});
   });
 }
 

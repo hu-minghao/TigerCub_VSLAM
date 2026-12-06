@@ -63,6 +63,13 @@ void Geometry(bool raw) {
         "two-view geometry failed");
   Check(!TriangulateCrossKeyframe(factory, first, first, a, a),
         "zero baseline accepted");
+  CameraPose short_baseline;
+  short_baseline.translation.x() = -.1;
+  const Vector3 nearby(.3, .2, 1);
+  Check(!TriangulateCrossKeyframe(factory, first, short_baseline,
+                                  Pixel(factory, first, nearby),
+                                  Pixel(factory, short_baseline, nearby)),
+        "baseline shorter than the stereo rig accepted");
   Check(!TriangulateCrossKeyframe(factory, first, second, a,
                                   b + cv::Point2f(0, 26)),
         "inconsistent match accepted");
@@ -87,15 +94,49 @@ void Match() {
   tracker.Remember(host_image, host);
   const auto matches =
       tracker.Propose(current_image, current, {host}, {}, factory);
-  Check(matches.size() >= 12 && matches.size() <= 24,
-        "actual LK matching did not provide bounded two-view points");
-  for (const auto& m : matches)
-    Check(m.host == 0 && cv::norm(m.current_pixel - m.host_pixel -
-                                  cv::Point2f(-12, 0)) < .2,
-          "incorrect cross-keyframe match");
-  Check(tracker.statistics().attempted >= matches.size() &&
-            tracker.statistics().triangulated == matches.size(),
+  Check(matches.empty(), "two unassociated views published a landmark");
+  // The third-view projection is off by one pixel. Publication must use the
+  // LK measurement at -12 px, not the projected initialization at -11 px.
+  current.pose.translation.x() = -11.0 * 4 / 210;
+  tracker.Remember(current_image, current);
+  StereoFrame next = current;
+  next.id = 2;
+  next.timestamp += 400000000;
+  next.pose.translation.x() = -24.0 * 4 / 210;
+  cv::Mat next_image;
+  cv::warpAffine(host_image, next_image, cv::Matx23d{1, 0, -24, 0, 1, 0},
+                 host_image.size());
+  const auto confirmed =
+      tracker.Propose(next_image, next, {host, current}, {}, factory);
+  Check(!confirmed.empty() && confirmed.size() <= 8,
+        "actual LK matching did not provide bounded three-view points");
+  for (const auto& m : confirmed)
+    Check(
+        m.host == 0 && m.support_frame == 1 &&
+            cv::norm(m.current_pixel - m.host_pixel - cv::Point2f(-24, 0)) <
+                .2 &&
+            cv::norm(m.support_pixel - m.host_pixel - cv::Point2f(-12, 0)) < .2,
+        "cross-keyframe proposal lost a measured pixel");
+  Check(tracker.statistics().attempted >= confirmed.size() &&
+            tracker.statistics().triangulated >= confirmed.size(),
         "matching statistics inconsistent");
+  const auto orb =
+      tracker.ProposeOrb(next_image, next, {host, current}, {}, factory, 3);
+  Check(!orb.empty() && orb.size() <= 3,
+        "ORB fallback did not produce bounded three-view points");
+  for (const auto& m : orb)
+    Check(
+        m.host == 0 && m.support_frame == 1 &&
+            cv::norm(m.current_pixel - m.host_pixel - cv::Point2f(-24, 0)) <
+                1 &&
+            cv::norm(m.support_pixel - m.host_pixel - cv::Point2f(-12, 0)) < .3,
+        "ORB fallback lost a measured observation");
+  const auto target = orb.back().current_pixel;
+  const auto preferred = tracker.ProposeOrb(next_image, next, {host, current},
+                                            {}, factory, 1, {target});
+  Check(preferred.size() == 1 &&
+            cv::norm(preferred.front().current_pixel - target) <= 5,
+        "unmapped ORB fallback displaced a deferred stereo candidate");
 }
 void Link() {
   const auto factory = Factory(false);

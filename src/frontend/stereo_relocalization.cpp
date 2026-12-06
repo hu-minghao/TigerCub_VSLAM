@@ -7,7 +7,8 @@
 
 namespace keyframe {
 Relocalizer::Relocalizer() : orb_(cv::ORB::create(2000)) {}
-void Relocalizer::Remember(const cv::Mat& image, const StereoFrame& frame) {
+void Relocalizer::Remember(const cv::Mat& image, const StereoFrame& frame,
+                           bool append_observations) {
   std::vector<cv::KeyPoint> features;
   for (const auto& observation : frame.observations) {
     const int x = cvRound(observation.pixel.x),
@@ -34,7 +35,23 @@ void Relocalizer::Remember(const cv::Mat& image, const StereoFrame& frame) {
   orb_->compute(image, features, entry.descriptors);
   for (const auto& feature : features)
     entry.point_ids.push_back(feature.class_id);
-  if (!entry.descriptors.empty()) entries_.push_back(std::move(entry));
+  if (entry.descriptors.empty()) return;
+  if (!append_observations) {
+    entries_.push_back(std::move(entry));
+    return;
+  }
+  const auto position = std::lower_bound(
+      entries_.begin(), entries_.end(), frame.id,
+      [](const Entry& item, int id) { return item.frame_id < id; });
+  if (position == entries_.end() || position->frame_id != frame.id) {
+    entries_.insert(position, std::move(entry));
+    return;
+  }
+  position->point_ids.reserve(position->point_ids.size() +
+                              entry.point_ids.size());
+  position->descriptors.push_back(entry.descriptors);
+  position->point_ids.insert(position->point_ids.end(), entry.point_ids.begin(),
+                             entry.point_ids.end());
 }
 void Relocalizer::ImportEntry(int frame_id, const CameraPose& pose,
                               const cv::Mat& descriptors,

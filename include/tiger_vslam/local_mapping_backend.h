@@ -142,7 +142,11 @@ class LocalMappingBackend {
   // host keyframes in one observation-index transaction.
   size_t CommitCrossKeyframeLandmarks(
       const LocalMapToken& source,
-      const std::vector<CrossKeyframeMatch>& matches);
+      const std::vector<CrossKeyframeMatch>& matches, int keyframe = -1);
+  const std::vector<cv::Point2f>& DeferredStereoPixels() const {
+    CheckAvailable();
+    return deferred_stereo_pixels_;
+  }
   size_t CommitCrossKeyframeLinks(const LocalMapToken& source,
                                   const std::vector<CrossKeyframeLink>& links);
   bool Cancel(KeyframeTicket ticket, const std::string& reason);
@@ -210,6 +214,10 @@ class LocalMappingBackend {
   bool reclaim_retired_payloads_;
   bool retain_reclaimed_graph_hosts_;
   bool uses_raw_images_;
+  bool select_stereo_quality_;
+  std::vector<cv::Point2f> deferred_stereo_pixels_;
+  int last_cross_birth_frame_ = -1;
+  size_t last_cross_birth_count_ = 0;
   int landmark_window_;
   int fixed_ba_window_;
   size_t reclaim_cursor_ = 0;

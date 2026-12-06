@@ -125,7 +125,8 @@ struct StereoConfig {
   size_t long_term_keyframes = 20;
   std::filesystem::path loop_vocabulary;
   StereoImageMode image_mode = StereoImageMode::kRectified;
-  bool cross_keyframe_landmarks = false;
+  // Unset enables creation in live mapping when keyframe images are retained.
+  std::optional<bool> cross_keyframe_landmarks;
   bool cross_keyframe_association = false;
   bool model_multiview = false;
 };
@@ -295,7 +296,8 @@ struct RelocalizerExportEntry {
 class Relocalizer {
  public:
   Relocalizer();
-  void Remember(const cv::Mat& image, const StereoFrame& frame);
+  void Remember(const cv::Mat& image, const StereoFrame& frame,
+                bool append_observations = false);
   void RefreshPoses(const std::vector<StereoFrame>& frames);
   std::vector<CameraPose> PreparePoses(
       const std::vector<StereoFrame>& frames) const;

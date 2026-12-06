@@ -4,6 +4,8 @@
 #include <stdexcept>
 #include <utility>
 
+#include "tiger_vslam/cross_keyframe_landmarks.h"
+#include "tiger_vslam/landmark_quality.h"
 #include "tiger_vslam/local_mapping_backend.h"
 
 namespace keyframe {
@@ -149,19 +151,50 @@ const StereoFrame& LocalMappingBackend::Process(KeyframeTicket ticket) {
     if (frames_.empty()) frame.status = "stereo_initialized";
     Stamp(frame, proposal.exposure_seconds);
     ValidateFrame(frame, points_.size() + promoted.size());
+    const size_t first_seed = frame.observations.size() - promoted.size();
+    const bool select = select_stereo_quality_ && !frames_.empty();
+    std::vector<StereoSeed> accepted;
+    std::vector<cv::Point2f> deferred;
+    if (select) accepted.reserve(promoted.size());
     for (size_t i = 0; i < promoted.size(); ++i) {
-      const auto& observation =
-          frame.observations[frame.observations.size() - promoted.size() + i];
+      auto& observation = frame.observations[first_seed + i];
       if (!factory_->Valid(frame.pose, observation, promoted[i]))
         throw std::invalid_argument("Stereo seed outside observation geometry");
+      if (!select) continue;
+      const auto& seed = proposal.seeds[i];
+      const auto quality =
+          EvaluateLandmarkQuality(*factory_, observation, seed.position);
+      if (!quality.available() || !quality.inlier || quality.weak_depth) {
+        deferred.push_back(observation.pixel);
+        continue;
+      }
+      const size_t offset = accepted.size();
+      observation.point = static_cast<int>(points_.size() + offset);
+      if (offset != i) {
+        frame.observations[first_seed + offset] = std::move(observation);
+        promoted[offset] = promoted[i];
+      }
+      accepted.push_back(seed);
     }
-    if (frame.observations.size() < 30)
+    if (select) {
+      promoted.resize(accepted.size());
+      frame.observations.resize(first_seed + accepted.size());
+    }
+    constexpr size_t kMinimumKeyframeSupport = 30;
+    // Leave room for the temporal maintenance pass when filtering alone
+    // would discard a previously viable keyframe with established tracks.
+    const bool recoverable =
+        select && first_seed >= 15 &&
+        first_seed + proposal.seeds.size() >= kMinimumKeyframeSupport &&
+        frame.observations.size() >=
+            kMinimumKeyframeSupport - kCrossKeyframeBirthLimit;
+    if (frame.observations.size() < kMinimumKeyframeSupport && !recoverable)
       throw InsufficientKeyframeSupport(proposal.frame.observations.size(),
-                                        proposal.seeds.size());
+                                        promoted.size());
     // All throwing preparation and allocation precedes installation. Stable IDs
     // and move-only frame storage make the reserved append itself nonthrowing.
-    auto origins = LandmarkManager::PreparePromotion(proposal.seeds, frame,
-                                                     factory_->kind());
+    auto origins = LandmarkManager::PreparePromotion(
+        select ? accepted : proposal.seeds, frame, factory_->kind());
     const size_t observation_count = frame.observations.size();
     std::vector<FrozenObservationFrame> observation_records;
     observation_records.push_back(FreezeObservations(frame));
@@ -185,6 +218,7 @@ const StereoFrame& LocalMappingBackend::Process(KeyframeTicket ticket) {
     landmarks_.InstallAppend(std::move(origins));
     keyframes_.push_back(frame.id);
     frames_.push_back(std::move(frame));
+    deferred_stereo_pixels_.swap(deferred);
     if (track_anchor_references_) anchor_references_.resize(frames_.size(), 0);
     RecordObservationUpdate(1, observation_count);
     Advance(false);

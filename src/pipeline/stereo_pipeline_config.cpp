@@ -31,6 +31,8 @@ std::optional<std::chrono::steady_clock::time_point> MakeFrontendDeadline(
 StereoConfig ValidateStereoPipelineConfig(const StereoConfig& requested) {
   StereoConfig config = requested;
   const bool live = IsLiveStereoMapping(config);
+  config.cross_keyframe_landmarks = config.cross_keyframe_landmarks.value_or(
+      live && !config.reclaim_retired_payloads);
   const bool supports_priority = live && !config.dense_local_adjustment;
   const bool priority = config.realtime_priority.value_or(supports_priority);
   if (priority && !supports_priority)
@@ -97,7 +99,7 @@ StereoConfig ValidateStereoPipelineConfig(const StereoConfig& requested) {
   if (config.model_multiview && config.multiview_triangulation)
     throw std::invalid_argument(
         "--model-multiview cannot be combined with --multiview");
-  if ((config.cross_keyframe_landmarks || config.cross_keyframe_association ||
+  if ((*config.cross_keyframe_landmarks || config.cross_keyframe_association ||
        config.model_multiview) &&
       !live)
     throw std::invalid_argument(
@@ -108,7 +110,7 @@ StereoConfig ValidateStereoPipelineConfig(const StereoConfig& requested) {
         local.neighborhood == LocalBaNeighborhood::kLegacy ||
         config.photometric_bundle || config.inertial_adjustment || !live ||
         config.save_map || config.multiview_triangulation ||
-        config.model_multiview || config.cross_keyframe_landmarks ||
+        config.model_multiview || *config.cross_keyframe_landmarks ||
         config.cross_keyframe_association)
       throw std::invalid_argument(
           "Keyframe payload reclamation requires tracking and local BA "

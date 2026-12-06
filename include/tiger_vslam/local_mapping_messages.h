@@ -76,6 +76,8 @@ struct CommitFrameMessage {
   bool capture_points = false;
   std::function<void()> after_admission;
   uint64_t request_id = 0;
+  // Build frame and seed proposals on the map owner before admission.
+  std::function<void(CommitFrameMessage&)> prepare;
 };
 struct ReadMapMessage {
   bool frames = false;

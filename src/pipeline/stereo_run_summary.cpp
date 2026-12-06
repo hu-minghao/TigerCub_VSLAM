@@ -216,7 +216,7 @@ void WriteStereoRunSummary(const std::filesystem::path& output,
       << (config.multiview_triangulation ? "true" : "false")
       << ",\"model_multiview\":" << (config.model_multiview ? "true" : "false")
       << ",\"cross_keyframe_landmarks\":"
-      << (config.cross_keyframe_landmarks ? "true" : "false")
+      << (config.cross_keyframe_landmarks.value_or(false) ? "true" : "false")
       << ",\"cross_keyframe_association\":"
       << (config.cross_keyframe_association ? "true" : "false")
       << ",\"inertial_ba\":" << (config.inertial_adjustment ? "true" : "false")

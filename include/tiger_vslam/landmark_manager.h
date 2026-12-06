@@ -34,6 +34,8 @@ struct CrossKeyframeBirth {
   Observation host_measurement;
   double relative_sigma = 0;
   double parallax_radians = 0;
+  int support_keyframe = -1;
+  Observation support_measurement;
 };
 struct LandmarkOrigin {
   LandmarkSource source = LandmarkSource::kArchiveUnknown;

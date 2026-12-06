@@ -1,5 +1,7 @@
 #include "tiger_vslam/local_mapping_worker.h"
 
+#include <algorithm>
+#include <future>
 #include <stdexcept>
 #include <utility>
 
@@ -21,6 +23,143 @@
 #include "tiger_vslam/stereo_triangulation.h"
 
 namespace keyframe {
+struct LocalMappingWorker::LandmarkCreation {
+  struct Result {
+    int keyframe;
+    std::vector<CrossKeyframeMatch> lk, orb;
+    cv::Mat gray;
+    std::vector<cv::Point2f> deferred;
+    size_t lk_matches, orb_matches;
+    double elapsed_ms;
+  };
+  std::future<Result> pending;
+  std::deque<Result> ready;
+  std::ofstream log;
+};
+
+void LocalMappingWorker::LaunchLandmarkCreation(
+    const CrossKeyframeTracker& tracker, const cv::Mat& image) {
+  if (!landmark_creation_) {
+    landmark_creation_ = std::make_unique<LandmarkCreation>();
+    auto& log = landmark_creation_->log;
+    log.open(output_ / "landmark_creation.csv");
+    if (!log) throw std::runtime_error("Cannot open landmark creation log");
+    log << "keyframe,applied_frame,status,compute_ms,lk_matches,orb_matches,"
+           "lk_created,orb_created,cross_created_near_weak_stereo\n";
+  }
+  auto& creation = *landmark_creation_;
+  const auto map = backend_->Read();
+  const int frame = map.frames.back().id;
+  if (creation.pending.valid() || creation.ready.size() >= 2) {
+    creation.log << frame << ",-1,busy,0,0,0,0,0,0\n";
+    return;
+  }
+  auto work = tracker.CaptureWork(map.frames.back(), map.frames, map.points);
+  if (work.frames.size() < 3) return;
+  creation.pending = std::async(
+      std::launch::async,
+      [work = std::move(work), gray = image.clone(), frame, factory = factory_,
+       deferred = backend_->DeferredStereoPixels()]() mutable {
+        const auto started = std::chrono::steady_clock::now();
+        auto& current = work.frames.back();
+        auto lk = work.tracker.Propose(gray, current, work.frames, work.points,
+                                       *factory, deferred);
+        for (const auto& match : lk) {
+          work.frames[match.host].observations.push_back(
+              {-1, match.host_pixel});
+          work.frames[match.support_frame].observations.push_back(
+              {-1, match.support_pixel});
+          current.observations.push_back({-1, match.current_pixel});
+        }
+        std::vector<CrossKeyframeMatch> orb;
+        if (lk.size() < kCrossKeyframeBirthLimit)
+          orb = work.tracker.ProposeOrb(
+              gray, current, work.frames, work.points, *factory,
+              kCrossKeyframeBirthLimit - lk.size(), deferred);
+        for (auto* batch : {&lk, &orb})
+          for (auto& match : *batch) {
+            match.host = work.frame_ids.at(match.host);
+            match.support_frame = work.frame_ids.at(match.support_frame);
+          }
+        const double elapsed = std::chrono::duration<double, std::milli>(
+                                   std::chrono::steady_clock::now() - started)
+                                   .count();
+        return LandmarkCreation::Result{frame,
+                                        std::move(lk),
+                                        std::move(orb),
+                                        std::move(gray),
+                                        std::move(deferred),
+                                        work.tracker.statistics().matched,
+                                        work.tracker.orb_statistics().matched,
+                                        elapsed};
+      });
+}
+
+void LocalMappingWorker::ApplyLandmarkCreation(bool drain) {
+  if (!landmark_creation_) return;
+  auto& creation = *landmark_creation_;
+  if (creation.pending.valid() &&
+      (drain || creation.pending.wait_for(std::chrono::seconds(0)) ==
+                    std::future_status::ready)) {
+    auto result = creation.pending.get();
+    if (result.lk.empty() && result.orb.empty()) {
+      creation.log << result.keyframe << ",-1,no_points," << result.elapsed_ms
+                   << ',' << result.lk_matches << ',' << result.orb_matches
+                   << ",0,0,0\n";
+    } else {
+      creation.ready.push_back(std::move(result));
+    }
+  }
+  if (creation.ready.empty()) return;
+  if (!drain) {
+    const auto load = local_ba_->Load();
+    if (load && !load->submission_available) return;
+  }
+  do {
+    auto result = std::move(creation.ready.front());
+    creation.ready.pop_front();
+    const size_t first = backend_->Read().points.size();
+    const auto lk = backend_->CommitCrossKeyframeLandmarks(
+        backend_->CurrentToken(), result.lk, result.keyframe);
+    const auto orb = backend_->CommitCrossKeyframeLandmarks(
+        backend_->CurrentToken(), result.orb, result.keyframe);
+    size_t rescued = 0;
+    if (lk + orb) {
+      const auto& source = backend_->Read().frames.at(result.keyframe);
+      StereoFrame added;
+      added.id = source.id;
+      added.pose = source.pose;
+      for (const auto& observation : source.observations) {
+        if (observation.point < 0 ||
+            static_cast<size_t>(observation.point) < first)
+          continue;
+        added.observations.push_back(observation);
+        rescued += std::any_of(result.deferred.begin(), result.deferred.end(),
+                               [&](auto weak) {
+                                 const auto delta = observation.pixel - weak;
+                                 return delta.dot(delta) <= 25;
+                               });
+      }
+      if (relocalizer_) relocalizer_->Remember(result.gray, added, true);
+    }
+    creation.log << result.keyframe << ','
+                 << backend_->CurrentToken().reference_frame << ','
+                 << (lk || orb ? "applied" : "no_points") << ','
+                 << result.elapsed_ms << ',' << result.lk_matches << ','
+                 << result.orb_matches << ',' << lk << ',' << orb << ','
+                 << rescued << '\n';
+  } while (drain && !creation.ready.empty());
+  if (drain) creation.log.flush();
+  if (!creation.log)
+    throw std::runtime_error("Cannot write landmark creation log");
+}
+
+void LocalMappingWorker::DrainLandmarkCreation() {
+  CheckOwner();
+  ApplyLandmarkCreation(true);
+  if (landmark_creation_) landmark_creation_->log.flush();
+}
+
 LocalMappingWorker::LocalMappingWorker(
     Camera camera, const StereoConfig& config, SessionId session,
     std::shared_ptr<const StereoFactorFactory> factory,
@@ -232,6 +371,7 @@ void LocalMappingWorker::Loop() {
           const auto feedback = local_ba_->ApplyFeedback(*backend_);
           if (m->on_feedback) m->on_feedback(feedback);
         }
+        ApplyLandmarkCreation();
         local_ba_->Flush();
         const SnapshotRequirements requirements =
             m->requirements ? *m->requirements : SnapshotRequirements{};
@@ -251,6 +391,7 @@ void LocalMappingWorker::Loop() {
             backend_->CaptureSnapshot(requirements, m->budget, canonicalize),
             std::move(last_keyframe), backend_->Resources(), m->request_id});
       } else if (auto* m = std::get_if<CommitFrameMessage>(&message)) {
+        if (m->prepare) m->prepare(*m);
         if (telemetry_ && !m->commit) {
           const int frame =
               m->keyframe ? m->keyframe->frame.id : m->ordinary.id;
@@ -368,6 +509,7 @@ void LocalMappingWorker::Loop() {
         PushResult(RunResult{});
       } else if (std::holds_alternative<DrainMessage>(message)) {
         const auto feedback = local_ba_->Drain(*backend_);
+        DrainLandmarkCreation();
         if (telemetry_) {
           if (feedback.applied_previous) telemetry_->AddBundle(feedback.timing);
           telemetry_->RecordLocalBundle(
@@ -456,9 +598,13 @@ LocalMappingWorker::keyframe_lifecycle_statistics() const {
 }
 namespace {
 void UpdateLandmarks(const EurocPipelineUpdates& c, const StereoImages& images,
-                     int keyframe) {
-  CrossKeyframeStatistics cross_stats, link_stats;
-  size_t created = 0, linked = 0;
+                     int keyframe, bool bundle_busy, bool async_creation) {
+  CrossKeyframeStatistics cross_stats, orb_stats, link_stats;
+  size_t created = 0, orb_created = 0, linked = 0;
+  const auto& deferred = c.backend.DeferredStereoPixels();
+  const auto first_new_point = c.backend.Read().points.size();
+  const bool create_landmarks =
+      c.config.cross_keyframe_landmarks.value_or(false);
   if (c.config.cross_keyframe_association) {
     const auto token = c.backend.CurrentToken();
     const auto map = c.backend.Read();
@@ -468,14 +614,26 @@ void UpdateLandmarks(const EurocPipelineUpdates& c, const StereoImages& images,
     if (!links.empty())
       linked = c.backend.CommitCrossKeyframeLinks(token, links);
   }
-  if (c.config.cross_keyframe_landmarks) {
+  if (create_landmarks && !bundle_busy && !async_creation) {
     const auto token = c.backend.CurrentToken();
     const auto map = c.backend.Read();
-    const auto matches = c.cross_keyframe->Propose(
-        images.left, map.frames.back(), map.frames, map.points, *c.factory);
+    const auto matches =
+        c.cross_keyframe->Propose(images.left, map.frames.back(), map.frames,
+                                  map.points, *c.factory, deferred);
     cross_stats = c.cross_keyframe->statistics();
     if (!matches.empty())
       created = c.backend.CommitCrossKeyframeLandmarks(token, matches);
+    if (created < kCrossKeyframeBirthLimit) {
+      const auto remaining = kCrossKeyframeBirthLimit - created;
+      const auto updated = c.backend.Read();
+      const auto orb_matches = c.cross_keyframe->ProposeOrb(
+          images.left, updated.frames.back(), updated.frames, updated.points,
+          *c.factory, remaining, deferred);
+      orb_stats = c.cross_keyframe->orb_statistics();
+      if (!orb_matches.empty())
+        orb_created = c.backend.CommitCrossKeyframeLandmarks(
+            c.backend.CurrentToken(), orb_matches);
+    }
   }
   LocalMultiviewStatistics multiview;
   if (c.config.model_multiview) {
@@ -484,12 +642,25 @@ void UpdateLandmarks(const EurocPipelineUpdates& c, const StereoImages& images,
     *c.model_multiview_cursor = multiview.next_cursor;
   }
   if (c.cross_keyframe)
-    c.cross_keyframe->Remember(images.left, c.backend.Read().frames.back());
+    c.cross_keyframe->Remember(images.left, c.backend.Read().frames.back(),
+                               deferred, async_creation);
+  size_t near_weak_stereo = 0;
+  if (!deferred.empty() && created + orb_created > 0) {
+    for (const auto& o : c.backend.Read().frames.back().observations) {
+      if (o.point < 0 || static_cast<size_t>(o.point) < first_new_point)
+        continue;
+      near_weak_stereo +=
+          std::any_of(deferred.begin(), deferred.end(), [&](cv::Point2f pixel) {
+            const auto delta = o.pixel - pixel;
+            return delta.dot(delta) <= 25;
+          });
+    }
+  }
   auto& out = *c.landmark_maintenance;
   out << keyframe << ',' << cross_stats.candidate_hosts << ','
       << cross_stats.neighborhood_scans << ',' << cross_stats.attempted << ','
       << cross_stats.matched << ',' << cross_stats.triangulated << ','
-      << created << ',' << cross_stats.host_cursor << ','
+      << created + orb_created << ',' << cross_stats.host_cursor << ','
       << cross_stats.budget_exhausted << ',' << link_stats.candidate_hosts
       << ',' << link_stats.neighborhood_scans << ',' << link_stats.point_scans
       << ',' << link_stats.attempted << ',' << link_stats.matched << ','
@@ -497,7 +668,13 @@ void UpdateLandmarks(const EurocPipelineUpdates& c, const StereoImages& images,
       << link_stats.budget_exhausted << ',' << multiview.candidate_frames << ','
       << multiview.neighborhood_scans << ',' << multiview.observation_scans
       << ',' << multiview.candidates << ',' << multiview.refined << ','
-      << multiview.next_cursor << ',' << multiview.budget_exhausted << '\n';
+      << multiview.next_cursor << ',' << multiview.budget_exhausted << ','
+      << cross_stats.support_attempted << ',' << cross_stats.support_inliers
+      << ',' << (create_landmarks && bundle_busy) << ',' << deferred.size()
+      << ',' << created << ',' << orb_stats.attempted << ','
+      << orb_stats.matched << ',' << orb_stats.triangulated << ','
+      << orb_stats.support_inliers << ',' << orb_created << ','
+      << near_weak_stereo << '\n';
   if (!out) throw std::runtime_error("Cannot write landmark maintenance log");
 }
 }  // namespace
@@ -524,9 +701,20 @@ void LocalMappingWorker::RunCommittedFrame(const EurocPipelineUpdates& c,
     if (applied.applied_previous) c.telemetry.AddBundle(applied.timing);
     c.telemetry.RecordLocalBundle(id, "before_maintenance", applied);
   }
-  if (keyframe && c.landmark_maintenance)
-    c.telemetry.Measure(Stage::kTriangulation,
-                        [&] { UpdateLandmarks(c, images, id); });
+  const bool async_creation =
+      keyframe && c.landmark_maintenance &&
+      mode_ == LocalMappingWorkerMode::kDedicatedThread &&
+      c.config.cross_keyframe_landmarks.value_or(false);
+  ApplyLandmarkCreation();
+  if (keyframe && c.landmark_maintenance) {
+    const auto load = c.local_ba ? c.local_ba->Load() : std::nullopt;
+    // A birth also changes older keyframe observations. Leave an in-flight
+    // local solve alone and retain this image for the next creation attempt.
+    const bool bundle_busy = load && !load->submission_available;
+    c.telemetry.Measure(Stage::kTriangulation, [&] {
+      UpdateLandmarks(c, images, id, bundle_busy, async_creation);
+    });
+  }
   c.tracker.RememberTrackingCaches(images, c.backend.Read().frames.back(),
                                    c.telemetry);
   if (keyframe && c.config.multiview_triangulation)
@@ -599,5 +787,6 @@ void LocalMappingWorker::RunCommittedFrame(const EurocPipelineUpdates& c,
                                              images, c.backend.CurrentToken());
     });
   }
+  if (async_creation) LaunchLandmarkCreation(*c.cross_keyframe, images.left);
 }
 }  // namespace keyframe
